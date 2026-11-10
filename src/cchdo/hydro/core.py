@@ -69,16 +69,16 @@ def dataarray_factory(
     if param.dtype == "string":
         dtype = f"U{strlen}"
     fill = FILLS_MAP[param.dtype]
-    name = param.full_nc_name
+    name = param.nc_varname
     scope = param.scope
 
     if ctype == ColumnType.FLAG:
         dtype = dtype_map["integer"]
         fill = FILLS_MAP["integer"]
-        name = param.nc_name_flag
+        name = param.as_flag().nc_varname
 
     if ctype == ColumnType.ERROR:
-        name = param.nc_name_error
+        name = param.as_error().nc_varname
 
     if ctype == ColumnType.URL:
         dtype = np.dtypes.StringDType
@@ -213,9 +213,9 @@ def remove_param(
         # TODO ancillary
         # delete_ancillary = True
 
-    nc_name = _param.full_nc_name
-    nc_flag = _param.nc_name_flag
-    nc_error = _param.nc_name_error
+    nc_name = _param.nc_varname
+    nc_flag = _param.as_flag().nc_varname
+    nc_error = _param.as_error().nc_varname
 
     to_delete = []
     if delete_param:
@@ -237,7 +237,7 @@ def remove_param(
     ds = ds.copy()
     ds = flatten_cdom_coordinate(ds)
     # TODO: this relies on the param name, should rely on attrs somehow
-    base_param = ds[_param.full_nc_name]
+    base_param = ds[_param.nc_varname]
     ancillary_vars = {
         name: ds[name]
         for name in base_param.attrs.get("ancillary_variables", "").split()
@@ -297,8 +297,8 @@ def add_param(
     _ds = flatten_cdom_coordinate(_ds)
     vars_to_add = []
 
-    if _param.full_nc_name in _ds:
-        var = _ds[_param.full_nc_name]
+    if _param.nc_varname in _ds:
+        var = _ds[_param.nc_varname]
     else:
         var = dataarray_factory(
             _param, N_PROF=ds.sizes["N_PROF"], N_LEVELS=ds.sizes["N_LEVELS"]
@@ -307,7 +307,7 @@ def add_param(
 
     ancillary: set[str] = set(var.attrs.get("ancillary_variables", "").split())
 
-    if with_flag and _param.nc_name_flag not in _ds:
+    if with_flag and _param.as_flag().nc_varname not in _ds:
         flag_var = dataarray_factory(
             _param,
             N_PROF=ds.sizes["N_PROF"],
@@ -317,10 +317,10 @@ def add_param(
         ancillary.add(str(flag_var.name))
         vars_to_add.append(flag_var)
 
-    if with_error and _param.full_error_name is None:
+    if with_error and _param.as_error().nc_varname is None:
         raise ValueError(f"{_param} does not have a defined error/uncertainty name")
 
-    if with_error and _param.nc_name_error not in _ds:
+    if with_error and _param.as_error().nc_varname not in _ds:
         error_var = dataarray_factory(
             _param,
             N_PROF=ds.sizes["N_PROF"],
@@ -331,7 +331,7 @@ def add_param(
         vars_to_add.append(error_var)
 
     if (
-        with_url is not None and f"{_param.full_nc_name}_url" not in _ds
+        with_url is not None and f"{_param.nc_varname}_url" not in _ds
     ):  # TODO: upstream to cchdo.params
         url_var = dataarray_factory(
             _param,

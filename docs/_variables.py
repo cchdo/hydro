@@ -13,8 +13,8 @@ for name in sorted(WHPNames.values()):
     if name in seen:
         continue
     seen.add(name)
-    toc.append(name.full_nc_name)
-    with (base / f"{name.full_nc_name}.md").open("w") as fo:
+    toc.append(name.nc_varname)
+    with (base / f"{name.nc_varname}.md").open("w") as fo:
         da = dataarray_factory(name)
         fo.write(f"# ``{da.name}``\n")
         fo.write("## Properties\n")

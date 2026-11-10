@@ -73,9 +73,7 @@ def add_cdom_coordinate(dataset: xr.Dataset) -> xr.Dataset:
 
     # NM this needs to be sorted by wavelength...
     cdom_data = [
-        dataset[name.full_nc_name]
-        for name in cdom_names
-        if name.full_nc_name in dataset
+        dataset[name.nc_varname] for name in cdom_names if name.nc_varname in dataset
     ]
 
     # nothing to do
@@ -164,13 +162,13 @@ def add_cdom_coordinate(dataset: xr.Dataset) -> xr.Dataset:
 
     for old_name in cdom_names:
         try:
-            del dataset[old_name.full_nc_name]
+            del dataset[old_name.nc_varname]
         except KeyError:
             pass
 
     for old_name in cdom_names:
         try:
-            del dataset[f"{old_name.full_nc_name}_qc"]
+            del dataset[f"{old_name.nc_varname}_qc"]
         except KeyError:
             pass
 
@@ -203,11 +201,11 @@ def flatten_cdom_coordinate(dataset: xr.Dataset) -> xr.Dataset:
         whp_name = WHPNames[f"{cdom.attrs['whp_name']} [{cdom.attrs['whp_unit']}]"]
 
         if cdom_qc is not None:
-            cdom.attrs["ancillary_variables"] = whp_name.nc_name_flag
+            cdom.attrs["ancillary_variables"] = whp_name.as_flag().nc_varname
 
         ds[whp_name.nc_name] = cdom
         if cdom_qc is not None:
-            ds[whp_name.nc_name_flag] = cdom_qc
+            ds[whp_name.as_flag().nc_varname] = cdom_qc
 
     return ds.drop_vars(keys)
 

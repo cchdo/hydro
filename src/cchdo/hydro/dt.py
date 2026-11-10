@@ -72,12 +72,12 @@ def combine_dt(
 
     # date and time want specific attrs whos values have been
     # selected by significant debate
-    date = dataset[date_name.full_nc_name]
+    date = dataset[date_name.nc_varname]
     time: xr.DataArray | None = dataset.get(
-        time_name.full_nc_name
+        time_name.nc_varname
     )  # not be present, this is allowed
 
-    whp_name: WHPNameAttr = [date_name.full_whp_name, time_name.full_whp_name]
+    whp_name: WHPNameAttr = [date_name.ex_varname, time_name.ex_varname]
     try:
         if time is None:
             dt_arr = _combine_dt_ndarray(date.values)

@@ -244,12 +244,12 @@ class CCHDOAccessor:
         NS_TO_S = 1000000000
 
         # Inject calculated depth if not already present
-        if DEPTH.full_nc_name not in obj.variables:
+        if DEPTH.nc_varname not in obj.variables:
             depth_da = dataarray_factory(
                 DEPTH, N_PROF=obj.sizes["N_PROF"], N_LEVELS=obj.sizes["N_LEVELS"]
             )
             depth_da.data = -gsw.z_from_p(obj.pressure, obj.latitude)
-            obj[DEPTH.full_nc_name] = depth_da
+            obj[DEPTH.nc_varname] = depth_da
 
         minx, maxx, miny, maxy, maxz = None, None, None, None, None
         for var, da in obj.variables.items():
@@ -630,7 +630,7 @@ class CCHDOAccessor:
                 param.scope != "sample" or param.nc_name == "sample"
             ):
                 continue
-            plist.append(param.full_whp_name)
+            plist.append(param.ex_varname)
             unit = param.whp_unit
             if unit is None:
                 unit = ""
@@ -827,7 +827,7 @@ class CCHDOAccessor:
 
                 elif standard_name == "status_flag":
                     for param in whp_params:
-                        ancillary.attrs["whp_name"] = f"{param.full_whp_name}_FLAG_W"
+                        ancillary.attrs["whp_name"] = param.as_flag().ex_varname
                         params[param].attrs[FLAG_NAME] = ancillary
 
                 # TODO find a way to test this
@@ -841,7 +841,7 @@ class CCHDOAccessor:
                         )
                     ]
                     if error_param.error_col:
-                        ancillary.attrs["whp_name"] = error_param.full_error_name
+                        ancillary.attrs["whp_name"] = error_param.as_error().ex_varname
                         for param in whp_params:
                             params[param].attrs[ERROR_NAME] = ancillary
                 except KeyError:
@@ -924,7 +924,7 @@ class CCHDOAccessor:
         converted_fq = idxer.convert_fq(normalized_fq)
         for fq_json in converted_fq:
             coords = {}
-            for coord in cast(KeysView[str], new_obj.dims.keys()):
+            for coord in cast(KeysView[str], new_obj.sizes.keys()):
                 if coord in fq_json:
                     coords[coord] = new_obj[coord].dtype.type(fq_json[coord])
             for param, value in fq_json.items():
@@ -942,11 +942,11 @@ class CCHDOAccessor:
             else:
                 whpname = WHPNames[param]
                 if whpname.error_col:
-                    col_ref = new_obj[whpname.nc_name_error]
+                    col_ref = new_obj[whpname.as_error().nc_varname]
                 elif whpname.flag_col:
-                    col_ref = new_obj[whpname.nc_name_flag]
+                    col_ref = new_obj[whpname.as_flag().nc_varname]
                 else:
-                    col_ref = new_obj[whpname.full_nc_name]
+                    col_ref = new_obj[whpname.nc_varname]
 
             __values = values.pop("__values")
             loc_key = xr.Dataset(
