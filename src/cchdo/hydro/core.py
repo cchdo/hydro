@@ -83,7 +83,7 @@ def dataarray_factory(
     if ctype == ColumnType.URL:
         dtype = np.dtypes.StringDType
         fill = FILLS_MAP["string"]
-        name = f"{name}_url"  # TODO: upstream to cchdo.params
+        name = param.as_url().nc_varname
 
         match url_shape:
             case (int(n),) | int(n):
@@ -141,7 +141,11 @@ def dataarray_factory(
             "conventions": odv_conventions_map[param.flag_w],
         }
     if ctype == ColumnType.URL:
-        attrs = {}
+        attrs = {
+            "whp_name": param.as_url().ex_varname,
+            "cchdo_role": "data_url",
+            "comment": "URLs to external data for this variable or placeholder variable",
+        }
 
     var_da.attrs.update(attrs)
 
@@ -196,6 +200,7 @@ def remove_param(
     :param delete_param: If True, delete this parameter and all associated ancillary variables. Defaults to False.
     :param delete_flag: If True, delete this parameters flag, Defaults to False.
     :param delete_error: If True, delete this parameters error variable. Defaults to False.
+    :param delete_url: If True, delete this parameters url variable. Defaults to False.
     :param delete_ancillary: Currently a no-op.
     :param require_empty: If True, require that all the variables that will be deleted contain exclusively fill values, defualts to True
 
@@ -216,6 +221,7 @@ def remove_param(
     nc_name = _param.nc_varname
     nc_flag = _param.as_flag().nc_varname
     nc_error = _param.as_error().nc_varname
+    nc_url = _param.as_url().nc_varname
 
     to_delete = []
     if delete_param:
@@ -224,6 +230,8 @@ def remove_param(
         to_delete.append(nc_flag)
     if delete_error:
         to_delete.append(nc_error)
+    if delete_url:
+        to_delete.append(nc_url)
 
     if require_empty:
         for _name in to_delete:
