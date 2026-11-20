@@ -13,7 +13,7 @@ requires-python = ">=3.13"
 dynamic = ["version"]
 license = {text = "BSD 3-clause"}
 dependencies = [
-    "cchdo.params>=2024.3",
+    "cchdo.params>=2026.11",
     "xarray>=2023.9.0",
     "requests>=2.26.0",
     "numpy>=2",
@@ -140,6 +140,9 @@ known-first-party = ["cchdo"]
 
 [tool.uv]
 default-groups = ["dev", "docs"]
+
+[tool.uv.sources]
+"cchdo.params" = { path = "../params", editable = true }
 
 [tool.ty.rules]
 all = "error"

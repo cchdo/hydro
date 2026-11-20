@@ -393,7 +393,7 @@ requires-dist = [
     { name = "cchdo-hydro", extras = ["cli", "schema", "selftest"], marker = "extra == 'complete'" },
     { name = "cchdo-hydro", extras = ["fsspec", "netcdf"], marker = "extra == 'cli'" },
     { name = "cchdo-hydro", extras = ["netcdf"], marker = "extra == 'selftest'" },
-    { name = "cchdo-params", specifier = ">=2024.3" },
+    { name = "cchdo-params", editable = "../params" },
     { name = "click", marker = "extra == 'cli'" },
     { name = "fsspec", specifier = ">=2025.3.2" },
     { name = "gsw", marker = "extra == 'schema'" },
@@ -432,11 +432,30 @@ docs = [
 
 [[package]]
 name = "cchdo-params"
-version = "2026.10.0"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/ea/ef/97eb21a9251dc24f9c84b70576e73f70bd33791f56cb9a6c411f48aadecc/cchdo_params-2026.10.0.tar.gz", hash = "sha256:d8340e03dd57db690d3c229f8ebb0775b4f6f2ebfac312a5d62144f2c78c07ef", size = 1357789, upload-time = "2026-10-01T23:00:13.7Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/3d/dc/6173790da5366278fe43e55bd827cc9f99bced9041fa9c05980ee3239b32/cchdo_params-2026.10.0-py3-none-any.whl", hash = "sha256:990135fabf43874a8c23fd06bdab984a453af233a9d9a63d603f2db369290965", size = 1320086, upload-time = "2026-10-01T23:00:12.023Z" },
+source = { editable = "../params" }
+
+[package.metadata]
+requires-dist = [
+    { name = "jsonschema", marker = "extra == 'selftest'" },
+    { name = "pytest", marker = "extra == 'selftest'" },
+    { name = "sqlalchemy", marker = "extra == 'selftest'" },
+]
+provides-extras = ["selftest"]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "cchdo-params", extras = ["selftest"] },
+    { name = "click" },
+    { name = "codecov" },
+    { name = "pre-commit" },
+    { name = "pytest-cov" },
+    { name = "ruff" },
+    { name = "ty", specifier = ">=0.0.25" },
+]
+docs = [
+    { name = "furo" },
+    { name = "sphinx", specifier = "<7.3" },
+    { name = "sphinx-autoapi" },
 ]
 
 [[package]]
