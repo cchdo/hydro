@@ -2,7 +2,7 @@ import os
 import re
 import string
 from collections import defaultdict
-from collections.abc import Callable, KeysView
+from collections.abc import KeysView
 from datetime import UTC, datetime
 from io import BufferedWriter, BytesIO
 from typing import Any, Literal, NamedTuple, cast
@@ -66,6 +66,7 @@ NormalizedFQ = list[dict[str, str | float]]
 
 class WHPIndxer:
     def __init__(self, obj: xr.Dataset) -> None:
+        self._obj = obj
         self._cache = {}
         self.n_prof = pd.MultiIndex.from_arrays(
             [
@@ -95,7 +96,7 @@ class WHPIndxer:
         self._cache[key] = ret
         return ret
 
-    def convert_fq(self, fq: NormalizedFQ) -> NormalizedFQ:
+    def convert_fq(self, fq: NormalizedFQ, check_dupes=True) -> NormalizedFQ:
         """Convert the FQ json to be in terms of dims actually in the dataset"""
         new_fq = []
         for line in fq:
@@ -118,79 +119,34 @@ class WHPIndxer:
                 )
                 prof_n, _level_n = self[key]
                 new_line["N_PROF"] = prof_n
+            elif (
+                len(dim_keys := line.keys() & self._obj.sizes.keys()) > 0
+            ):  # TODO use self._obj.dims once it is a set upstream
+                for dim_key in dim_keys:
+                    if line[dim_key] not in self._obj[dim_key]:
+                        raise KeyError(
+                            f"Value `{line[dim_key]!r}` for coordinate {dim_key} not in dataset: {line!r}"
+                        )
             new_fq.append(new_line)
+        if check_dupes:  # implies normalization, otherwise normalization is not requried for the merge machinery
+            normalized_fq = defaultdict(dict)
+            for line in new_fq:
+                keys = (
+                    line.keys() & self._obj.sizes.keys()
+                )  # TODO use self._obj.dims once it is a set upstream
+                key = tuple(
+                    sorted((key, line.pop(key)) for key in keys)
+                )  # TODO use a frozen dict once min python is 3.15
+                if dups := normalized_fq[key] & line.keys():
+                    raise ValueError(
+                        f"The same data point is updated more than once: {dups} at {key}."
+                        " Note that this is after the EXPOCODE, STNNBR, CASTNO, SAMPNO have been converted into N_LEVELS and N_PROF coordinates"
+                    )
+                normalized_fq[key].update(line)
+            new_fq: NormalizedFQ = [
+                dict(key, **value) for key, value in normalized_fq.items()
+            ]
         return new_fq
-
-
-def normalize_fq(
-    fq: list[dict[str, str | float]],
-    *,
-    check_dupes=True,
-    extra_coords: dict[str, Callable[[Any], Any]] | None = None,
-) -> NormalizedFQ:
-    fq = fq.copy()
-    if extra_coords is None:
-        extra_coords = {}
-
-    types = {
-        "EXPOCODE": str,
-        "STNNBR": str,
-        "CASTNO": int,
-        "SAMPNO": str,
-        "N_PROF": int,
-        "N_LEVELS": int,
-    }
-    types.update(extra_coords)
-    # one of:
-    required_keys_1 = {"EXPOCODE", "STNNBR", "CASTNO"}
-    required_keys_2 = {"N_PROF"}
-    # one of (though both are optional)
-    optional_keys_1 = {"SAMPNO"}
-    optional_keys_2 = {"N_LEVELS"}
-
-    # extend optional keys by any extra dims
-    keys = (
-        required_keys_1
-        | required_keys_2
-        | optional_keys_1
-        | optional_keys_2
-        | extra_coords.keys()
-    )
-
-    normalized: dict[tuple[Any, ...], dict[Any, Any]] = defaultdict(dict)
-    for line in fq:
-        line = line.copy()
-        if line.keys() >= (required_keys_1 | required_keys_2):
-            raise ValueError(
-                f"The FQ line key must either specify {required_keys_1} xor {required_keys_2} but found both"
-            )
-        if not line.keys() >= required_keys_1 and not line.keys() >= required_keys_2:
-            raise ValueError(
-                f"The FQ line key must either specify {required_keys_1} xor {required_keys_2} but found neither in {line.keys()}"
-            )
-        if line.keys() >= (optional_keys_1 | optional_keys_2):
-            raise ValueError(
-                f"The FQ line key must either specify {optional_keys_1} xor {optional_keys_2} but found both"
-            )
-
-        composite_key = tuple(sorted(keys & line.keys()))
-
-        # written in this way to preserve the order of the above composite_key
-        key = tuple(
-            types[component](line[component])
-            for component in composite_key
-            if component in line
-        )
-
-        if check_dupes is True:
-            shared_keys = (normalized[key] & line.keys()) - keys
-            if len(shared_keys) != 0:
-                raise ValueError(f"Duplicate input data found: {key}")
-
-        normalized[key].update(line)
-        normalized[key].update(dict(zip(composite_key, key, strict=True)))
-
-    return list(normalized.values())
 
 
 def fq_get_precisions(fq: NormalizedFQ) -> dict[str, int]:
@@ -917,12 +873,11 @@ class CCHDOAccessor:
         new_obj = self._obj.copy(deep=True)
         idxer = WHPIndxer(new_obj)
 
-        normalized_fq = normalize_fq(fq)
+        normalized_fq = idxer.convert_fq(fq)
         input_precisions = fq_get_precisions(normalized_fq)
         # invert keys and indexes?
         inverted: dict[str, dict[str, list]] = defaultdict(lambda: defaultdict(list))  # ty:ignore[missing-type-argument]
-        converted_fq = idxer.convert_fq(normalized_fq)
-        for fq_json in converted_fq:
+        for fq_json in normalized_fq:
             coords = {}
             for coord in cast(KeysView[str], new_obj.sizes.keys()):
                 if coord in fq_json:
