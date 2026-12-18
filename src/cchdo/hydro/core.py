@@ -142,7 +142,6 @@ def dataarray_factory(
         }
     if ctype == ColumnType.URL:
         attrs = {
-            "whp_name": param.as_url().ex_varname,
             "cchdo_role": "data_url",
             "comment": "URLs to external data for this variable or placeholder variable",
         }
