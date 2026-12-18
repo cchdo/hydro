@@ -24,6 +24,7 @@ from cchdo.params import WHPName, WHPNames, to_odv
 
 FLAG_NAME = "cchdo.hydro._qc"
 ERROR_NAME = "cchdo.hydro._error"
+URL_NAME = "cchdo.hydro._url"
 
 PathType = str | bytes | os.PathLike[str]
 
@@ -600,6 +601,10 @@ class CCHDOAccessor:
                 plist.append(error.attrs["whp_name"])
                 ulist.append(unit)
 
+            if (url := dataarray.attrs.get(URL_NAME)) is not None:
+                plist.append(url.attrs["whp_name"])
+                ulist.append("")
+
         return ",".join(plist), ",".join(ulist)
 
     @staticmethod
@@ -706,8 +711,9 @@ class CCHDOAccessor:
             data_block.append(values)
 
             if (flags := da.attrs.get(FLAG_NAME)) is not None:
+                flag_param = param.as_flag()
                 data = np.nditer(flags[valid_levels])
-                flag = [param.strfex(v, flag=True) for v in data]
+                flag = [flag_param.strfex(v) for v in data]
                 data_block.append(flag)
 
             if (errors := da.attrs.get(ERROR_NAME)) is not None:
@@ -724,6 +730,20 @@ class CCHDOAccessor:
                     for v in data
                 ]
                 data_block.append(error)
+
+            if (urls := da.attrs.get(URL_NAME)) is not None:
+                url_param = param.as_url()
+                urls = urls.broadcast_like(da)
+                if flags is not None:  # from above
+                    urls = urls.copy()
+                    mask = flags.isnull()
+                    urls[mask] = ""
+                data = [
+                    url_param.strfex(value=d)
+                    for d in np.nditer(urls[valid_levels], flags=["refs_ok"])
+                ]
+                data_block.append(data)
+
         return data_block
 
     def _get_comments(self) -> list[str]:
@@ -770,7 +790,12 @@ class CCHDOAccessor:
                 ancillary = ds[ancillary_var]
 
                 standard_name = ancillary.attrs.get("standard_name")
-                if standard_name is None and ancillary.attrs.get("whp_name") is None:
+                cchdo_role = ancillary.attrs.get("cchdo_role")
+                if (
+                    standard_name is None
+                    and ancillary.attrs.get("whp_name") is None
+                    and cchdo_role is None
+                ):
                     # TODO maybe raise...
                     continue
 
@@ -784,6 +809,11 @@ class CCHDOAccessor:
                     for param in whp_params:
                         ancillary.attrs["whp_name"] = param.as_flag().ex_varname
                         params[param].attrs[FLAG_NAME] = ancillary
+
+                elif cchdo_role == "data_url":
+                    for param in whp_params:
+                        ancillary.attrs["whp_name"] = param.as_url().ex_varname
+                        params[param].attrs[URL_NAME] = ancillary
 
                 # TODO find a way to test this
                 try:
@@ -836,7 +866,6 @@ class CCHDOAccessor:
             output.append(f"BOTTLE,{datetime.now(UTC):%Y%m%d}CCHHYDRO")
             output.extend(self._get_comments())
             params = self._obj.cchdo.to_whp_columns()
-            print(params.keys())
 
             # add the params and units line
             output.extend(self._make_params_units_line(params))
