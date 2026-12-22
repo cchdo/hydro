@@ -360,7 +360,7 @@ def status_exchange(
                     )
                 else:
                     if len(unknown_params) > 0:
-                        all_unknown_params[expos[0]] = unknown_params
+                        all_unknown_params[expos[0]] = unknown_params  # ty: ignore[possibly-unresolved-reference]
                     error = escape(path_or_err)
                     f.write(
                         f"""<tr class='table-warning'>

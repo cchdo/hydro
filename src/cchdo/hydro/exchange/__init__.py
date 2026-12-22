@@ -1149,7 +1149,8 @@ def _from_exchange_data(
     ex_dataset = combine_bottle_time(ex_dataset)
     ex_dataset = add_cdom_coordinate(ex_dataset)
 
-    if _checks["flags"]:
+    # typecheck appears to be false positive
+    if _checks["flags"]:  # ty: ignore[redundant-condition-strict]
         log.debug("Checking flags")
         check_flags(ex_dataset)
 

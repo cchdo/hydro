@@ -27,7 +27,8 @@ class ExchangeFlag(IntEnum):
 
     @property
     def cf_def(self):
-        return "_".join(self.definition.lower().replace(".", "").split())
+        # probably need to abandon IntEnum since it causes so many problems...
+        return "_".join(self.definition.lower().replace(".", "").split())  # ty: ignore[invalid-attribute-access]
 
     @property
     def has_value(self: FlagDefProtocol):

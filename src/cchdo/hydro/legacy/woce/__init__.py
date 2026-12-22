@@ -168,10 +168,12 @@ def get_exwoce_params():
             if row[-1] == "x":
                 continue
             if not row[1]:
-                row[1] = None
+                # suppress invalid assignment to keep the og impl for now
+                row[1] = None  # ty: ignore[invalid-assignment]
             prange = list(map(float, row[2].split(","))) if row[2] else None
             if not row[3]:
-                row[3] = None
+                # suppress invalid assignment to keep the og impl for now
+                row[3] = None  # ty: ignore[invalid-assignment]
             params[row[0]] = {
                 "unit_mnemonic": row[1],
                 "range": prange,
@@ -305,7 +307,7 @@ def write_data(ds, columns, base_format):
     return "".join([record2, record3, record4, *data_lines])
 
 
-def write_bottle(ds: xr.Dataset):
+def write_bottle(ds: xr.Dataset) -> bytes:
     """How to write a Bottle WOCE file."""
     # Look through datetime for begin and end dates
     begin_date = np.min(ds.time).dt.strftime("%Y%m%d").values

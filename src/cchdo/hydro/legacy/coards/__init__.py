@@ -103,7 +103,7 @@ def bytes_via_temp(xr: xr.Dataset) -> bytes:
 
 # new behavior will always have the input be a datetime.datetime (Or np.datetime64)
 # this function needs modification
-def strftime_woce_date_time(dt: xr.DataArray):
+def strftime_woce_date_time(dt: xr.DataArray | None):
     """Take an xr.DataArray with time values in it and convert to strings."""
     if dt is None:
         return (None, None)
@@ -195,14 +195,14 @@ def get_coards_global_attributes(ds: xr.Dataset, *, profile_type: Literal["B", "
         "WOCE_VERSION": "3.0",
     }
 
-    if woce_id := ds.get("section_id"):
+    if (woce_id := ds.get("section_id")) is not None:
         attrs["WOCE_ID"] = woce_id.item()
 
     attrs["DATA_TYPE"] = data_types[profile_type]
     attrs["STATION_NUMBER"] = ds.station.item()
     attrs["CAST_NUMBER"] = ds["cast"].astype(str).item()
 
-    if bottom_depth := ds.get("btm_depth"):
+    if (bottom_depth := ds.get("btm_depth")) is not None:
         attrs["BOTTOM_DEPTH_METERS"] = int(bottom_depth.fillna(FILL_VALUE).item())
     else:
         attrs["BOTTOM_DEPTH_METERS"] = FILL_VALUE
@@ -270,14 +270,14 @@ def get_dataarrays(ds: xr.Dataset):
         # porting note: this logic is to match the libcchdo COARDS netcdf varnames
         parameter = PARAMS.get(parameter_key, {})
         _pname = parameter.get("name_netcdf")
-        if not _pname:
+        if _pname is None:
             log.debug(
                 "No netcdf name for %s. Using mnemonic %s.",
                 parameter_key,
                 parameter_name,
             )
             _pname = parameter_name
-        if not _pname:
+        if _pname is None:
             raise AttributeError(f"No name found for {parameter_name}")
         pname = _ascii(_pname)
         disallowed = "/"
@@ -293,7 +293,7 @@ def get_dataarrays(ds: xr.Dataset):
             attrs["positive"] = "down"
 
         units = UNSPECIFIED_UNITS
-        if parameter.get("units_name"):
+        if parameter.get("units_name") is not None:
             units = parameter["units_name"]
         elif parameter_unit != "":
             units = parameter_unit
@@ -325,7 +325,7 @@ def get_dataarrays(ds: xr.Dataset):
                 attrs["data_min"] = np.nanmin(data)
                 attrs["data_max"] = np.nanmax(data)
 
-        if parameter.get("format"):
+        if parameter.get("format") is not None:
             attrs["C_format"] = _ascii(parameter["format"])
         else:
             # TODO TEST this

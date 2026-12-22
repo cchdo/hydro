@@ -1,4 +1,5 @@
 from collections import defaultdict
+from typing import cast
 
 import numpy as np
 import xarray as xr
@@ -100,7 +101,7 @@ def check_flags(dataset: xr.Dataset, raises=True):
                 break
 
         # we don't know these flags, skip the check
-        if not conventions:
+        if not bool(conventions):
             continue
 
         allowed_values = np.array(list(flag_has_value[conventions]))
@@ -131,7 +132,9 @@ def check_flags(dataset: xr.Dataset, raises=True):
             # TODO deal with strs
 
             if np.issubdtype(data.values.dtype, np.number):
-                fill_value_mismatch: xr.DataArray = ~(np.isfinite(data) ^ has_fill)
+                fill_value_mismatch: xr.DataArray = cast(
+                    xr.DataArray, ~(np.isfinite(data) ^ has_fill)
+                )
                 if np.any(fill_value_mismatch):
                     fill_value_mismatch.attrs["comments"] = (
                         f"This is a boolean array in the same shape as '{data.name}' which is truthy where invalid values exist"

@@ -1,6 +1,7 @@
 import io
 import os
 from collections.abc import Mapping
+from typing import override
 from zipfile import ZipFile
 
 import requests
@@ -28,7 +29,7 @@ def load_cchdo_bottle_data():
                     f.write(chunk)
 
 
-class CCHDOBottleData(Mapping):
+class CCHDOBottleData(Mapping[str, io.BytesIO]):
     def __init__(self):
         self.path = os.path.join(_hydro_platformdirs.user_cache_dir, bottle_fname)
         try:
@@ -39,12 +40,15 @@ class CCHDOBottleData(Mapping):
             with ZipFile(self.path) as f:
                 self.files = f.namelist()
 
+    @override
     def __len__(self):
         return len(self.files)
 
+    @override
     def __iter__(self):
         yield from self.files
 
+    @override
     def __getitem__(self, key):
         if key not in self.files:
             raise KeyError()

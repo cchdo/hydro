@@ -59,10 +59,13 @@ def dataarray_factory(
         fill = FILLS_MAP["integer"]
         name = param.nc_name_flag
 
-    if param.scope == "profile":
-        arr = np.full((N_PROF), fill_value=fill, dtype=dtype)
-    if param.scope == "sample":
-        arr = np.full((N_PROF, N_LEVELS), fill_value=fill, dtype=dtype)
+    match param.scope:
+        case "profile":
+            arr = np.full((N_PROF), fill_value=fill, dtype=dtype)
+        case "sample":
+            arr = np.full((N_PROF, N_LEVELS), fill_value=fill, dtype=dtype)
+        case "cruise":
+            arr = np.array(fill, dtype=dtype)[()]  # magic to create a scalar value
 
     attrs = param.get_nc_attrs()
     if "C_format" in attrs:
