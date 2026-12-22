@@ -1,5 +1,6 @@
 """Core operations on a CCHDO CF/netCDF file."""
 
+import contextlib
 from collections.abc import Hashable
 
 import numpy as np
@@ -95,14 +96,10 @@ def dataarray_factory(
     var_da = xr.DataArray(arr, dims=DIMS[: arr.ndim], attrs=attrs, name=name)
 
     if param.dtype != "decimal":
-        try:
+        with contextlib.suppress(KeyError):
             del var_da.attrs["C_format"]
-        except KeyError:
-            pass
-        try:
+        with contextlib.suppress(KeyError):
             del var_da.attrs["C_format_source"]
-        except KeyError:
-            pass
 
     if param.dtype == "string":
         var_da.encoding["dtype"] = "S1"
@@ -149,10 +146,7 @@ def remove_param(
 
     :returns: A new dataset with the requested variables removed, will return a new dataset even if the results of calling this function are no-op
     """
-    if isinstance(param, str):
-        _param = WHPNames[param]
-    else:
-        _param = param
+    _param = WHPNames[param] if isinstance(param, str) else param
 
     # deleting the primary var requries the delete cascade
     if delete_param is True:
@@ -192,24 +186,18 @@ def remove_param(
     }
 
     for _name in to_delete:
-        try:
+        with contextlib.suppress(KeyError):
             del ds[_name]
-        except KeyError:
-            pass
-        try:
+        with contextlib.suppress(KeyError):
             del ancillary_vars[_name]
-        except KeyError:
-            pass
 
     if nc_name in ds:
         new_ancillary_variables = " ".join(sorted(ancillary_vars))
         if new_ancillary_variables != "":
             ds[nc_name].attrs["ancillary_variables"] = new_ancillary_variables
         else:
-            try:
+            with contextlib.suppress(KeyError):
                 del ds[nc_name].attrs["ancillary_variables"]
-            except KeyError:
-                pass
 
     ds = add_cdom_coordinate(ds)
     check_ancillary_variables(ds)
@@ -234,11 +222,9 @@ def add_param(
     :param with_flag: If True, also add a quality flag variable, defaults to False
     :param with_error: If True, also add an error variable if one is defined for this parent parameter, defaults to False
     :param with_ancillary: Currently a no-op, hopefully will be used to add ancillary variable for things like analytical temperature
-    :return: A new dataset with the requested variables added, will return a new dataset even if the results of calling this function are no-op"""
-    if isinstance(param, str):
-        _param = WHPNames[param]
-    else:
-        _param = param
+    :return: A new dataset with the requested variables added, will return a new dataset even if the results of calling this function are no-op
+    """
+    _param = WHPNames[param] if isinstance(param, str) else param
 
     _ds = ds.copy()
     _ds = flatten_cdom_coordinate(_ds)
@@ -295,7 +281,7 @@ def add_profile_level(ds: xr.Dataset, idx, levels) -> xr.Dataset:
 
 
 def add_level(ds: xr.Dataset, n_levels=1) -> xr.Dataset:
-    """Expand the size of N_LEVELS
+    """Expand the size of N_LEVELS.
 
     This essentially expands the slots avaialble for data and does not add any actual valid levels to a profile.
     """

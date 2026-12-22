@@ -1,3 +1,4 @@
+import contextlib
 from typing import Any, TypeGuard
 
 import numpy as np
@@ -14,7 +15,7 @@ def _is_all_dataarray(val: list[Any]) -> TypeGuard[list[xr.DataArray]]:
 
 
 def all_same(ndarr: np.ndarray) -> np.bool_:
-    """Test if all the values of an ndarray are the same value"""
+    """Test if all the values of an ndarray are the same value."""
     if np.issubdtype(ndarr.dtype, np.number) and np.isnan(ndarr.flat[0]):
         return np.all(np.isnan(ndarr))
     return np.all(ndarr == ndarr.flat[0])
@@ -42,7 +43,7 @@ def add_profile_type(dataset: xr.Dataset, ftype: FileTypeType) -> xr.Dataset:
 
 
 def add_geometry_var(dataset: xr.Dataset) -> xr.Dataset:
-    """Adds a CF-1.8 Geometry container variable to the dataset
+    """Adds a CF-1.8 Geometry container variable to the dataset.
 
     This allows for compatabiltiy with tools like gdal
     """
@@ -65,8 +66,7 @@ def add_geometry_var(dataset: xr.Dataset) -> xr.Dataset:
 
 
 def add_cdom_coordinate(dataset: xr.Dataset) -> xr.Dataset:
-    """Find all the paraters in the cdom group and add their wavelength in a new coordinate"""
-
+    """Find all the paraters in the cdom group and add their wavelength in a new coordinate."""
     cdom_names = list(filter(lambda x: x.nc_group == "cdom", WHPNames.values()))
 
     cdom_names = sorted(cdom_names, key=lambda x: x.radiation_wavelength or 0)
@@ -162,22 +162,18 @@ def add_cdom_coordinate(dataset: xr.Dataset) -> xr.Dataset:
         dataset = dataset.rename({first_qc.name: new_qc_name})
 
     for old_name in cdom_names:
-        try:
+        with contextlib.suppress(KeyError):
             del dataset[old_name.full_nc_name]
-        except KeyError:
-            pass
 
     for old_name in cdom_names:
-        try:
+        with contextlib.suppress(KeyError):
             del dataset[f"{old_name.full_nc_name}_qc"]
-        except KeyError:
-            pass
 
     return dataset
 
 
 def flatten_cdom_coordinate(dataset: xr.Dataset) -> xr.Dataset:
-    """Takes the a dataset with a CDOM wavelength and explocdes it back into individual variables"""
+    """Takes the a dataset with a CDOM wavelength and explocdes it back into individual variables."""
     if "cdom" not in dataset:
         return dataset
 
@@ -214,7 +210,7 @@ def flatten_cdom_coordinate(dataset: xr.Dataset) -> xr.Dataset:
 def extract_numeric_precisions(
     data: list[str] | npt.NDArray[np.str_],
 ) -> npt.NDArray[np.int_]:
-    """Get the numeric precision of a printed decimal number"""
+    """Get the numeric precision of a printed decimal number."""
     # magic number explain: np.char.partition expands each element into a 3-tuple
     # of (pre, sep, post) of some sep, in our case a "." char.
     # We only want the post bits [idx 2] (the number of chars after a decimal seperator)
@@ -225,7 +221,7 @@ def extract_numeric_precisions(
 
 
 def set_axis_attrs(dataset: xr.Dataset) -> xr.Dataset:
-    """Set the CF axis attribute on our axis variables (XYZT)
+    """Set the CF axis attribute on our axis variables (XYZT).
 
     * longitude = "X"
     * latitude = "Y"
@@ -241,7 +237,7 @@ def set_axis_attrs(dataset: xr.Dataset) -> xr.Dataset:
 
 
 def set_coordinate_encoding_fill(dataset: xr.Dataset) -> xr.Dataset:
-    """Sets the _FillValue encoidng to None for 1D coordinate vars"""
+    """Sets the _FillValue encoidng to None for 1D coordinate vars."""
     for coord in COORDS:
         if coord is TIME and coord.nc_name not in dataset:
             continue

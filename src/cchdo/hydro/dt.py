@@ -1,3 +1,4 @@
+import contextlib
 from datetime import datetime, timedelta
 from warnings import warn
 
@@ -62,12 +63,11 @@ def combine_dt(
     time_pad=False,
 ) -> xr.Dataset:
     """Combine the exchange style string variables of date and optinally time into a single
-    variable containing real datetime objects
+    variable containing real datetime objects.
 
     This will remove the time variable if present, and replace then rename the date variable.
     Date is replaced/renamed to maintain variable order in the xr.DataSet
     """
-
     # date and time want specific attrs whos values have been
     # selected by significant debate
     date = dataset[date_name.full_nc_name]
@@ -109,10 +109,8 @@ def combine_dt(
     time_var.encoding["calendar"] = "gregorian"
     time_var.encoding["dtype"] = "double"
 
-    try:
+    with contextlib.suppress(KeyError):
         del dataset[time_name.nc_name]
-    except KeyError:
-        pass
 
     # this is being done in a funny way to retain the variable ordering
     # we will always keep the "time" variable name

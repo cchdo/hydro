@@ -211,7 +211,7 @@ def _ctd_get_header(line, dtype=str):
 
 
 def finalize_ancillary_variables(dataset: xr.Dataset):
-    """Turn the ancillary variable attr into a space seperated string
+    """Turn the ancillary variable attr into a space seperated string.
 
     It is nice to have the ancillary variable be a list while things are being read into it
     """
@@ -234,7 +234,7 @@ def finalize_ancillary_variables(dataset: xr.Dataset):
 
 
 def combine_bottle_time(dataset: xr.Dataset):
-    """Combine the bottle dates and times if present
+    """Combine the bottle dates and times if present.
 
     Raises if only one is present
     """
@@ -276,7 +276,7 @@ def combine_bottle_time(dataset: xr.Dataset):
 def check_is_subset_shape(
     a1: npt.NDArray, a2: npt.NDArray, strict="disallowed"
 ) -> npt.NDArray[np.bool_]:
-    """Ensure that the shape of the data in a2 is a subset (or strict subset) of the data shape of a1
+    """Ensure that the shape of the data in a2 is a subset (or strict subset) of the data shape of a1.
 
     For a given set of param, flag, and error arrays you would want to ensure that:
 
@@ -299,7 +299,7 @@ def check_is_subset_shape(
 
 @dataclasses.dataclass
 class _ExchangeData:
-    """Dataclass containing exchange data which has been parsed into ndarrays"""
+    """Dataclass containing exchange data which has been parsed into ndarrays."""
 
     single_profile: bool
     param_cols: dict[WHPName, np.ndarray]
@@ -386,7 +386,7 @@ class _ExchangeData:
     def set_expected(
         self, params: set[WHPName], flags: set[WHPName], errors: set[WHPName]
     ):
-        """Puts fill columns for expected params which are missing
+        """Puts fill columns for expected params which are missing.
 
         This can occur when there are disjoint columns in CTD files
         """
@@ -422,7 +422,7 @@ class _ExchangeData:
             )
 
     def split_profiles(self):
-        """Split into single profile containing _ExchangeData instances
+        """Split into single profile containing _ExchangeData instances.
 
         Done by looking at the expocode+station+cast composate keys
         """
@@ -475,7 +475,7 @@ class _ExchangeData:
 
     @cached_property
     def str_lens(self) -> dict[WHPName, int]:
-        """Figure out the length of all the string params
+        """Figure out the length of all the string params.
 
         The char size can vary by platform.
         """
@@ -497,7 +497,7 @@ def _get_fill_locs(arr, fill_values: tuple[str, ...] = ("-999",)):
 
 @dataclasses.dataclass
 class _ExchangeInfo:
-    """Low level dataclass containing the parts of an exchange file"""
+    """Low level dataclass containing the parts of an exchange file."""
 
     stamp_slice: slice
     comments_slice: slice
@@ -512,7 +512,7 @@ class _ExchangeInfo:
 
     @property
     def stamp(self):
-        """Returns the filestamp of the exchange file
+        """Returns the filestamp of the exchange file.
 
         e.g. "BOTTLE,20210301CCHSIOAMB"
         """
@@ -520,27 +520,27 @@ class _ExchangeInfo:
 
     @property
     def comments(self):
-        """Returns the comments of the exchange file with leading # stripped"""
+        """Returns the comments of the exchange file with leading # stripped."""
         raw_comments = self._raw_lines[self.comments_slice]
         return [c.removeprefix("#") for c in raw_comments]
 
     @property
     def ctd_headers(self):
-        """Returns a dict of the CTD headers and their value"""
+        """Returns a dict of the CTD headers and their value."""
         return dict(
             [_ctd_get_header(line) for line in self._raw_lines[self.ctd_headers_slice]]
         )
 
     @cached_property
     def params(self):
-        """Returns a list of all parameters in the file (including CTD "headers")"""
+        """Returns a list of all parameters in the file (including CTD "headers")."""
         ctd_params = self.ctd_headers.keys()
         data_params = self._raw_lines[self.params_idx].split(",")
         return [param.strip() for param in [*ctd_params, *data_params]]
 
     @cached_property
     def units(self):
-        """Returns a list of all the units in the file (including CTD "headers")
+        """Returns a list of all the units in the file (including CTD "headers").
 
         Will have the same shape as params
         """
@@ -568,12 +568,12 @@ class _ExchangeInfo:
 
     @property
     def post_data(self):
-        """Returns any post data content as a tuple of strs"""
+        """Returns any post data content as a tuple of strs."""
         return self._raw_lines[self.post_data_slice]
 
     @cached_property
     def _whp_param_info(self):
-        """Parses the params and units for base parameters
+        """Parses the params and units for base parameters.
 
         Returns a dict with a WHPName to column index mapping
         """
@@ -616,7 +616,7 @@ class _ExchangeInfo:
 
     @property
     def whp_flags(self):
-        """Parses the params and units for flag values
+        """Parses the params and units for flag values.
 
         returns a dict with a WHPName to column index of flags mapping
         """
@@ -624,7 +624,7 @@ class _ExchangeInfo:
 
     @property
     def whp_errors(self):
-        """Parses the params and units for uncertanty values
+        """Parses the params and units for uncertanty values.
 
         returns a dict with a WHPName to column index of errors mapping
         """
@@ -643,7 +643,7 @@ class _ExchangeInfo:
         fill_values=("-999",),
         precision_source: PrecisionSourceType = PrecisionSource.FILE,
     ) -> _ExchangeData:
-        """Parse all the data into ndarrays of the correct dtype and shape
+        """Parse all the data into ndarrays of the correct dtype and shape.
 
         Returns an ExchangeData dataclass
         """
@@ -711,7 +711,7 @@ class _ExchangeInfo:
 
     @classmethod
     def from_lines(cls, lines: tuple[str, ...], ftype: FileTypeType, ignore_columns):
-        """Figure out the line numbers/indicies of the parts of the exchange file"""
+        """Figure out the line numbers/indicies of the parts of the exchange file."""
         stamp = 0  # file stamp is always the first line of a valid exchange
         comments_start = 1
         comments_end = 1
@@ -727,7 +727,7 @@ class _ExchangeInfo:
         ftype = FileType(ftype)
 
         class LookingFor(Enum):
-            """States for the FSM that is this parser"""
+            """States for the FSM that is this parser."""
 
             FILE_STAMP = auto()
             COMMENTS = auto()
@@ -780,13 +780,12 @@ class _ExchangeInfo:
                 state = LookingFor.DATA
                 continue
 
-            if state is LookingFor.DATA:
-                if line == "END_DATA":
-                    data_end = idx
+            if state is LookingFor.DATA and line == "END_DATA":
+                data_end = idx
 
-                    state = LookingFor.POST_DATA
-                    post_data_start = post_data_end = idx + 1
-                    continue
+                state = LookingFor.POST_DATA
+                post_data_start = post_data_end = idx + 1
+                continue
 
             if state is LookingFor.POST_DATA:
                 post_data_end = idx
@@ -889,7 +888,7 @@ def _load_raw_exchange(
 
 
 class CheckOptions(TypedDict, total=False):
-    """Flags and config that controll how strict the file checks are"""
+    """Flags and config that controll how strict the file checks are."""
 
     flags: bool
 
@@ -970,8 +969,8 @@ def read_exchange(
     ignore_columns: Iterable[str] | None = None,
 ) -> xr.Dataset:
     """Loads the data from filename_or_obj and returns a xr.Dataset with the CCHDO
-    CF/netCDF structure"""
-
+    CF/netCDF structure.
+    """
     precision_source = PrecisionSource(precision_source)
 
     _checks: CheckOptions = {"flags": True}

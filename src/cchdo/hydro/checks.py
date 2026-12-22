@@ -13,7 +13,7 @@ from cchdo.hydro.sorting import sort_ds
 
 
 def check_sorted(dataset: xr.Dataset) -> bool:
-    """Check that the dataset is sorted by the rules in :func:`sort_ds`"""
+    """Check that the dataset is sorted by the rules in :func:`sort_ds`."""
     sorted_ds = sort_ds(dataset.copy(deep=True))
 
     return all(
@@ -31,7 +31,7 @@ def check_sorted(dataset: xr.Dataset) -> bool:
 
 def check_ancillary_variables(ds: xr.Dataset):
     """Check that everything in an ancillary_variables attribute appears as a variable
-    Check that every variable that is known ancillary appears in at least one ancillary_variable attribute
+    Check that every variable that is known ancillary appears in at least one ancillary_variable attribute.
     """
     looks_ancillary_suffixes = ("_qc", "_error")
 
@@ -40,7 +40,7 @@ def check_ancillary_variables(ds: xr.Dataset):
 
     for name, variable in ds.variables.items():
         if not isinstance(name, str):
-            raise ValueError(f"variable names must be strings not {name}")
+            raise TypeError(f"variable names must be strings not {name}")
 
         if any(name.endswith(suffix) for suffix in looks_ancillary_suffixes):
             looks_ancillary.add(name)

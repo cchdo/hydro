@@ -89,25 +89,25 @@ def p_file_cf(file_m):
     try:
         ex_xr.cchdo.to_exchange()
         exchange_ok = True
-    except Exception:
+    except Exception:  # noqa: BLE001
         exchange_ok = False
 
     try:
         ex_xr.cchdo.to_coards()
         coards_ok = True
-    except Exception:
+    except Exception:  # noqa: BLE001
         coards_ok = False
 
     try:
         ex_xr.cchdo.to_woce()
         woce_ok = True
-    except Exception:
+    except Exception:  # noqa: BLE001
         woce_ok = False
 
     try:
         ex_xr.cchdo.to_sum()
         sum_ok = True
-    except Exception:
+    except Exception:  # noqa: BLE001
         sum_ok = False
 
     return (file_metadata, exchange_ok, coards_ok, woce_ok, sum_ok)

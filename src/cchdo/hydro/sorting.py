@@ -3,7 +3,7 @@ import xarray as xr
 
 
 def sort_ds(dataset: xr.Dataset) -> xr.Dataset:
-    """Sorts the data values in the dataset
+    """Sorts the data values in the dataset.
 
     Ensures that profiles are in the following order:
 

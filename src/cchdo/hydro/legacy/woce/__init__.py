@@ -12,7 +12,6 @@ import xarray as xr
 
 from cchdo.hydro import accessors as acc
 
-#
 CTD_ZIP_FILE_EXTENSION = "ct.zip"
 CTD_FILE_EXTENSION = "ct.txt"
 BOTTLE_FILE_EXTENSION = "hy.txt"
@@ -104,11 +103,8 @@ def simplest_str(s) -> str:
     If a float is almost equivalent to an integer, swap out for the integer.
     """
     # if type(s) is float:
-    if isinstance(s, float):
-        # if fns.equal_with_epsilon(s, int(s)):
-        # replace with equivalent numpy call
-        if np.isclose(s, int(s), atol=1e-6):
-            s = int(s)
+    if isinstance(s, float) and np.isclose(s, int(s), atol=1e-6):
+        s = int(s)
     return str(s)
 
 
@@ -173,10 +169,7 @@ def get_exwoce_params():
                 continue
             if not row[1]:
                 row[1] = None
-            if row[2]:
-                prange = list(map(float, row[2].split(",")))
-            else:
-                prange = None
+            prange = list(map(float, row[2].split(","))) if row[2] else None
             if not row[3]:
                 row[3] = None
             params[row[0]] = {
@@ -288,10 +281,7 @@ def write_data(ds, columns, base_format):
             if len(d) > COLUMN_WIDTH:
                 extra = len(d) - COLUMN_WIDTH
                 leading_extra = d[:extra]
-                if len(leading_extra.strip()) == 0:
-                    d = d[extra:]
-                else:
-                    d = d[:-extra]
+                d = d[extra:] if len(leading_extra.strip()) == 0 else d[:-extra]
 
                 str_column[i] = d
         data.append(str_column)

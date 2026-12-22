@@ -38,7 +38,7 @@ TEST,1,1,1,0,0,20220101,0000,0,0,2,0,3"""
 
 
 def test_all_error_params():
-    """Tests a condition where the presence of an error param was causing other params to be invalid (BTL DATE and TIME)
+    """Tests a condition where the presence of an error param was causing other params to be invalid (BTL DATE and TIME).
 
     Just needs to read without crashing
     """
@@ -52,7 +52,7 @@ TEST,1,1,1,0,0,20220101,0000,0,0,2,0,20220101,0000"""
 
 
 def test_station_ids():
-    """Tests for a bug where station IDs were being truncated"""
+    """Tests for a bug where station IDs were being truncated."""
     test_data = BytesIO(
         b"""EXPOCODE,SECT_ID,STNNBR,CASTNO,DATE,TIME,LATITUDE,LONGITUDE,CTDPRS [DBAR],CTDTMP [DEG C],CTDSAL [PSS-78],CTDOXY [UMOL/KG],CTDFLUOR [MG/M^3],CTDBEAMCP [/METER]
 64PE20110724,AR07E,9,1,20110729,1919,59.57017,-38.77183,3006.0,1.2096,34.8913,304.0,0.0,0.161

@@ -258,7 +258,7 @@ def test_fix_bottle_time_span():
 
 
 def test_empty_string_data():
-    """A bug was found in new numpy where an all fill value string param would not convert succesfully"""
+    """A bug was found in new numpy where an all fill value string param would not convert succesfully."""
     raw = simple_bottle_exchange(params=("HPLC",), units=("",), data=("-999",))
     ex_xr = read_exchange(io.BytesIO(raw))
 

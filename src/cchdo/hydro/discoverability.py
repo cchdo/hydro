@@ -1,11 +1,11 @@
-"""Functions for adding ACDD/discoverability attributes to datasets based on their contents"""
+"""Functions for adding ACDD/discoverability attributes to datasets based on their contents."""
 
 import numpy as np
 import xarray as xr
 
 
 def flag_histogram(ds: xr.Dataset) -> xr.Dataset:
-    """For flag variables, create a histogram of how many times each flag value appears"""
+    """For flag variables, create a histogram of how many times each flag value appears."""
     ds_ = ds.copy()
 
     # TODO: switch to operator.is_not_none when python 3.13 dropped
@@ -24,7 +24,7 @@ def flag_histogram(ds: xr.Dataset) -> xr.Dataset:
 
 def min_max(ds: xr.Dataset) -> xr.Dataset:
     """Set min/max attributes on all the numeric data variables including
-    flags
+    flags.
 
     This will use two "made up" attribute names of:
     * actual_max
@@ -54,7 +54,7 @@ def min_max(ds: xr.Dataset) -> xr.Dataset:
 
 
 def temporal(ds: xr.Dataset) -> xr.Dataset:
-    """Set the temporal extent global attributes
+    """Set the temporal extent global attributes.
 
     This includes:
     * time_coverage_start
@@ -73,7 +73,7 @@ def temporal(ds: xr.Dataset) -> xr.Dataset:
 
 
 def geospatial(ds: xr.Dataset) -> xr.Dataset:
-    """Set the geospatial extent global attributes
+    """Set the geospatial extent global attributes.
 
     These include:
     * geospatial_lat_min
@@ -97,7 +97,6 @@ def geospatial(ds: xr.Dataset) -> xr.Dataset:
     The ACDD 1.3 "spec" also allows for the pressure units of bar to be used
     for the vertical units.
     """
-
     ds_ = ds.copy()
 
     attrs = {
@@ -124,5 +123,5 @@ def geospatial(ds: xr.Dataset) -> xr.Dataset:
 
 
 def add_discoverability_attributes(ds: xr.Dataset) -> xr.Dataset:
-    """Add (or update) all the discoverability metadata from all the other functions in this module"""
+    """Add (or update) all the discoverability metadata from all the other functions in this module."""
     return ds.pipe(flag_histogram).pipe(min_max).pipe(temporal).pipe(geospatial)

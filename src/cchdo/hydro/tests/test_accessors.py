@@ -116,7 +116,7 @@ END_DATA
 
 
 def test_nc_serialize_all_ctd(tmp_path):
-    """A crash was discovered when the ctd elapsed time param was present, and was seralized to disk then read back in"""
+    """A crash was discovered when the ctd elapsed time param was present, and was seralized to disk then read back in."""
     test_data = b"""CTD,test
 # some comment
 NUMBER_HEADERS = 8
@@ -144,7 +144,7 @@ END_DATA
 
 
 def test_nc_serialize_all_ctdetime(tmp_path):
-    """A crash was discovered when the ctd elapsed time param was present, and was seralized to disk then read back in"""
+    """A crash was discovered when the ctd elapsed time param was present, and was seralized to disk then read back in."""
     test_data = b"""CTD,test
 # some comment
 NUMBER_HEADERS = 8
@@ -172,7 +172,7 @@ END_DATA
 
 
 def test_woce_ctd_no_flags(tmp_path):
-    """make sure data is written to the woce files when there are no qc flags"""
+    """Make sure data is written to the woce files when there are no qc flags."""
     test_data = b"""EXPOCODE,SECT_ID,STNNBR,CASTNO,DATE,TIME,LATITUDE,LONGITUDE,CTDPRS [DBAR],CTDTMP [DEG C],CTDSAL [PSS-78],CTDOXY [UMOL/KG],CTDFLUOR [MG/M^3],CTDBEAMCP [/METER]
 64PE20110724,AR07E,9,1,20110729,1919,59.57017,-38.77183,3006.0,1.2096,34.8913,304.0,0.0,0.161
 """
@@ -187,7 +187,7 @@ def test_woce_ctd_no_flags(tmp_path):
 
 
 def test_coards_ctdnobs_with_missing():
-    """Test a condition where exception might be thrown when a float array with nans is cast to int
+    """Test a condition where exception might be thrown when a float array with nans is cast to int.
 
     This is very platform dependent and depends on undefined behavior in C. Lucky for us we can see if
     numpy is issuing a runtime warning (they are considering makeing this throw in the future anyway)
@@ -204,7 +204,7 @@ def test_coards_ctdnobs_with_missing():
 
 
 def test_coards_bottle_flag_9():
-    """Test a condition where a warning might be thrown when a bottle has flag 9"""
+    """Test a condition where a warning might be thrown when a bottle has flag 9."""
     test_data = b"""EXPOCODE,SECT_ID,STNNBR,CASTNO,SAMPNO,BTLNBR,BTLNBR_FLAG_W,DATE,TIME,LATITUDE,LONGITUDE,CTDPRS [DBAR]
 64PE20110724,AR07E,9,1,1,1,9,20110729,1919,59.57017,-38.77183,3006.0,0
 """
@@ -218,7 +218,7 @@ def test_coards_bottle_flag_9():
 
 
 def test_nc_serialize_all_ctdetime_multiple_profs(tmp_path):
-    """Test file with CTDETIME and differing profile lengths
+    """Test file with CTDETIME and differing profile lengths.
 
     The exchange writer would crash with a zip strict error, this is solved by setting decode_timedelta to False when the file is read in
     """
@@ -244,7 +244,7 @@ TEST,2,1,20200101,0000,0,0,0,1
 
 
 def test_ctdetime_preserve_precision(tmp_path):
-    """Test file with CTDETIME and differing profile lengths
+    """Test file with CTDETIME and differing profile lengths.
 
     The exchange writer would crash with a zip strict error, this is solved by setting decode_timedelta to False when the file is read in
     """
@@ -262,7 +262,7 @@ TEST,2,1,20200101,0000,0,0,0,3.1415
 
 
 def test_coards_with_param_containing_slash():
-    """Test that the COARDS conversion can deal with a parameter with a / in the name"""
+    """Test that the COARDS conversion can deal with a parameter with a / in the name."""
     test_data = b"""EXPOCODE,SECT_ID,STNNBR,CASTNO,SAMPNO,BTLNBR,BTLNBR_FLAG_W,DATE,TIME,LATITUDE,LONGITUDE,CTDPRS [DBAR],RA-8/6
 TEST,TEST,1,1,1,1,2,20110729,1919,0,0,3006.0,0,0
 """

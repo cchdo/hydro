@@ -260,10 +260,7 @@ def test_remove_param(param, flag, error, empty, require_empty):
     bools = (param, flag, error)
     params = ("DELC14", "DELC14_FLAG_W", "C14ERR")
     units = ("/MILLE", "", "/MILLE")
-    if empty:
-        data = ("-999", "9", "-999")
-    else:
-        data = ("0.1", "2", "0.1")
+    data = ("-999", "9", "-999") if empty else ("0.1", "2", "0.1")
 
     if not all(bools):
         _, _params, _units, _data = zip(
