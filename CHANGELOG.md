@@ -1,6 +1,8 @@
 
-# v1.0.2.16 (2025-12-??)
+# v1.0.2.16 (2026-12-21)
 * Add PH with no scale/units to the legacy WOCE output formatter.
+* Add upper bound to cchdo.params, the next version of params will have breaking changes.
+* Drop python 3.12 support (spec 0)
 
 # v1.0.2.15 (2025-09-29)
 * (Bug) Fix COARDS writer not being able to handle parameter labels containing a "/" character.
