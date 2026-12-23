@@ -130,7 +130,7 @@ def get_filename(expocode, station, cast, file_ext):
 # END machinery
 
 
-def convert_fortran_format_to_c(ffmt: str):
+def convert_fortran_format_to_c(ffmt: str | None):
     """Simplistic conversion from Fortran format string to C format string.
 
     This only operates on F formats.
