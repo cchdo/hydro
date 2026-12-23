@@ -827,7 +827,9 @@ class CCHDOAccessor:
                     ]
                     if error_param.error_col:
                         for param in whp_params:
-                            ancillary.attrs["whp_name"] = error_param.full_error_name
+                            ancillary.attrs["whp_name"] = (
+                                error_param.as_error().ex_varname
+                            )
                             params[param].attrs[ERROR_NAME] = ancillary
                 except KeyError:
                     pass
