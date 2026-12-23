@@ -2,6 +2,8 @@
 
 import contextlib
 from collections.abc import Hashable
+from enum import StrEnum, auto
+from typing import Literal
 
 import numpy as np
 import numpy.typing as npt
@@ -41,41 +43,84 @@ FLAG_SCHEME: dict[str, type[ExchangeFlag]] = {
 }
 
 
+class ColumnType(StrEnum):
+    DATA = auto()
+    FLAG = auto()
+    ERROR = auto()
+    URL = auto()
+
+
+URL_SHAPE = (
+    int
+    | tuple[()]
+    | tuple[Literal["N_PROF"]]
+    | tuple[Literal["N_PROF"], Literal["N_LEVELS"]]
+)
+
+
 def dataarray_factory(
     param: WHPName,
-    ctype="data",
+    ctype: ColumnType = ColumnType.DATA,
     N_PROF=0,
     N_LEVELS=0,
     strlen=0,
+    url_shape: URL_SHAPE = (),
 ) -> xr.DataArray:
     dtype = dtype_map[param.dtype]
     if param.dtype == "string":
         dtype = f"U{strlen}"
     fill = FILLS_MAP[param.dtype]
-    name = param.full_nc_name
+    name = param.nc_varname
+    scope = param.scope
 
-    if ctype == "flag":
+    if ctype == ColumnType.FLAG:
         dtype = dtype_map["integer"]
         fill = FILLS_MAP["integer"]
-        name = param.nc_name_flag
+        name = param.as_flag().nc_varname
 
-    match param.scope:
+    if ctype == ColumnType.ERROR:
+        name = param.as_error().nc_varname
+
+    if ctype == ColumnType.URL:
+        dtype = np.dtypes.StringDType
+        fill = FILLS_MAP["string"]
+        name = param.as_url().nc_varname
+
+        match url_shape:
+            case (int(n),) | int(n):
+                scope = n
+            case () if param.scope in ("sample", "profile", "cruise"):
+                scope = "cruise"
+            case ("N_PROF",) | "N_PROF" if param.scope in ("sample", "profile"):
+                scope = "profile"
+            case ("N_PROF", "N_LEVELS") if param.scope in ("sample"):
+                scope = "sample"
+            case _:
+                raise ValueError
+
+    match scope:
         case "profile":
             arr = np.full((N_PROF), fill_value=fill, dtype=dtype)
+            var_da = xr.DataArray(arr, dims=DIMS[: arr.ndim], name=name)
         case "sample":
             arr = np.full((N_PROF, N_LEVELS), fill_value=fill, dtype=dtype)
+            var_da = xr.DataArray(arr, dims=DIMS[: arr.ndim], name=name)
         case "cruise":
             arr = np.array(fill, dtype=dtype)[()]  # magic to create a scalar value
+        case int(n):
+            arr = np.full(n, fill_value=fill, dtype=dtype)
+            var_da = xr.DataArray(arr, dims=f"N_{name}", name=name)
+        case _:
+            raise ValueError(f"found unknown scope, got {scope}")
 
     attrs = param.get_nc_attrs()
     if "C_format" in attrs:
         attrs["C_format_source"] = "database"
 
-    if ctype == "error":
-        attrs = param.get_nc_attrs(error=True)
-        name = param.nc_name_error
+    if ctype == ColumnType.ERROR:
+        attrs = param.as_error().get_nc_attrs()
 
-    if ctype == "flag" and param.flag_w in FLAG_SCHEME:
+    if ctype == ColumnType.FLAG and param.flag_w in FLAG_SCHEME:
         flag_defs = FLAG_SCHEME[param.flag_w]
         flag_values = []
         flag_meanings = []
@@ -95,8 +140,13 @@ def dataarray_factory(
             "flag_meanings": " ".join(flag_meanings),
             "conventions": odv_conventions_map[param.flag_w],
         }
+    if ctype == ColumnType.URL:
+        attrs = {
+            "cchdo_role": "data_url",
+            "comment": "URLs to external data for this variable or placeholder variable",
+        }
 
-    var_da = xr.DataArray(arr, dims=DIMS[: arr.ndim], attrs=attrs, name=name)
+    var_da.attrs.update(attrs)
 
     if param.dtype != "decimal":
         with contextlib.suppress(KeyError):
@@ -116,7 +166,7 @@ def dataarray_factory(
         if param.dtype == "integer":
             var_da = var_da.fillna(-999).astype("int32")
 
-    if ctype == "flag":
+    if ctype == ColumnType.FLAG:
         var_da.encoding["dtype"] = "int8"
         var_da.encoding["_FillValue"] = 9
 
@@ -132,6 +182,7 @@ def remove_param(
     delete_param: bool = False,
     delete_flag: bool = False,
     delete_error: bool = False,
+    delete_url: bool = False,
     delete_ancillary=False,
     require_empty: bool = True,
 ) -> xr.Dataset:
@@ -144,6 +195,7 @@ def remove_param(
     :param delete_param: If True, delete this parameter and all associated ancillary variables. Defaults to False.
     :param delete_flag: If True, delete this parameters flag, Defaults to False.
     :param delete_error: If True, delete this parameters error variable. Defaults to False.
+    :param delete_url: If True, delete this parameters url variable. Defaults to False.
     :param delete_ancillary: Currently a no-op.
     :param require_empty: If True, require that all the variables that will be deleted contain exclusively fill values, defualts to True
 
@@ -158,9 +210,10 @@ def remove_param(
         # TODO ancillary
         # delete_ancillary = True
 
-    nc_name = _param.full_nc_name
-    nc_flag = _param.nc_name_flag
-    nc_error = _param.nc_name_error
+    nc_name = _param.nc_varname
+    nc_flag = _param.as_flag().nc_varname
+    nc_error = _param.as_error().nc_varname
+    nc_url = _param.as_url().nc_varname
 
     to_delete = []
     if delete_param:
@@ -169,6 +222,8 @@ def remove_param(
         to_delete.append(nc_flag)
     if delete_error:
         to_delete.append(nc_error)
+    if delete_url:
+        to_delete.append(nc_url)
 
     if require_empty:
         for _name in to_delete:
@@ -182,7 +237,7 @@ def remove_param(
     ds = ds.copy()
     ds = flatten_cdom_coordinate(ds)
     # TODO: this relies on the param name, should rely on attrs somehow
-    base_param = ds[_param.full_nc_name]
+    base_param = ds[_param.nc_varname]
     ancillary_vars = {
         name: ds[name]
         for name in base_param.attrs.get("ancillary_variables", "").split()
@@ -214,6 +269,7 @@ def add_param(
     with_flag: bool = False,
     with_error: bool = False,
     with_ancillary=None,
+    with_url=None,
 ) -> xr.Dataset:
     """Add a new parameter, and optionally some ancillary associated variables to a dataset.
 
@@ -233,45 +289,57 @@ def add_param(
     _ds = flatten_cdom_coordinate(_ds)
     vars_to_add = []
 
-    if _param.full_nc_name in _ds:
-        var = _ds[_param.full_nc_name]
+    if _param.nc_varname in _ds:
+        var = _ds[_param.nc_varname]
     else:
         var = dataarray_factory(
             _param, N_PROF=ds.sizes["N_PROF"], N_LEVELS=ds.sizes["N_LEVELS"]
         )
         vars_to_add.append(var)
 
-    if with_flag and _param.nc_name_flag not in _ds:
+    ancillary: set[str] = set(var.attrs.get("ancillary_variables", "").split())
+
+    if with_flag and _param.as_flag().nc_varname not in _ds:
         flag_var = dataarray_factory(
             _param,
             N_PROF=ds.sizes["N_PROF"],
             N_LEVELS=ds.sizes["N_LEVELS"],
-            ctype="flag",
+            ctype=ColumnType.FLAG,
         )
-        ancillary = var.attrs.get("ancillary_variables", "").split()
-        if flag_var.name not in ancillary:
-            ancillary.append(flag_var.name)
-        var.attrs["ancillary_variables"] = " ".join(sorted(ancillary))
+        ancillary.add(str(flag_var.name))
         vars_to_add.append(flag_var)
 
-    if with_error and _param.full_error_name is None:
+    if with_error and _param.as_error().nc_varname is None:
         raise ValueError(f"{_param} does not have a defined error/uncertainty name")
 
-    if with_error and _param.nc_name_error not in _ds:
+    if with_error and _param.as_error().nc_varname not in _ds:
         error_var = dataarray_factory(
             _param,
             N_PROF=ds.sizes["N_PROF"],
             N_LEVELS=ds.sizes["N_LEVELS"],
-            ctype="error",
+            ctype=ColumnType.ERROR,
         )
-        ancillary = var.attrs.get("ancillary_variables", "").split()
-        if error_var.name not in ancillary:
-            ancillary.append(error_var.name)
-        var.attrs["ancillary_variables"] = " ".join(sorted(ancillary))
+        ancillary.add(str(error_var.name))
         vars_to_add.append(error_var)
 
-    for var in vars_to_add:
-        _ds[var.name] = var
+    if (
+        with_url is not None and f"{_param.nc_varname}_url" not in _ds
+    ):  # TODO: upstream to cchdo.params
+        url_var = dataarray_factory(
+            _param,
+            N_PROF=ds.sizes["N_PROF"],
+            N_LEVELS=ds.sizes["N_LEVELS"],
+            ctype=ColumnType.URL,
+            url_shape=with_url,
+        )
+        ancillary.add(str(url_var.name))
+        vars_to_add.append(url_var)
+
+    if ancillary:
+        var.attrs["ancillary_variables"] = " ".join(sorted(ancillary))
+
+    for add_var in vars_to_add:
+        _ds[add_var.name] = add_var
 
     _ds = add_cdom_coordinate(_ds)
     check_ancillary_variables(_ds)

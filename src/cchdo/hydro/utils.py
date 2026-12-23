@@ -7,7 +7,7 @@ import xarray as xr
 
 from cchdo.hydro.consts import COORDS, DIMS, GEOMETRY_VARS, TIME
 from cchdo.hydro.types import FileType, FileTypeType
-from cchdo.params import WHPNames
+from cchdo.params import WHPNames, to_odv
 
 
 def _is_all_dataarray(val: list[Any]) -> TypeGuard[list[xr.DataArray]]:
@@ -15,7 +15,7 @@ def _is_all_dataarray(val: list[Any]) -> TypeGuard[list[xr.DataArray]]:
 
 
 def all_same(ndarr: np.ndarray) -> np.bool_:
-    """Test if all the values of an ndarray are the same value."""
+    """Test if all the values of an ndarray are the same value"""
     if np.issubdtype(ndarr.dtype, np.number) and np.isnan(ndarr.flat[0]):
         return np.all(np.isnan(ndarr))
     return np.all(ndarr == ndarr.flat[0])
@@ -43,7 +43,7 @@ def add_profile_type(dataset: xr.Dataset, ftype: FileTypeType) -> xr.Dataset:
 
 
 def add_geometry_var(dataset: xr.Dataset) -> xr.Dataset:
-    """Adds a CF-1.8 Geometry container variable to the dataset.
+    """Adds a CF-1.8 Geometry container variable to the dataset
 
     This allows for compatabiltiy with tools like gdal
     """
@@ -66,16 +66,15 @@ def add_geometry_var(dataset: xr.Dataset) -> xr.Dataset:
 
 
 def add_cdom_coordinate(dataset: xr.Dataset) -> xr.Dataset:
-    """Find all the paraters in the cdom group and add their wavelength in a new coordinate."""
+    """Find all the paraters in the cdom group and add their wavelength in a new coordinate"""
+
     cdom_names = list(filter(lambda x: x.nc_group == "cdom", WHPNames.values()))
 
     cdom_names = sorted(cdom_names, key=lambda x: x.radiation_wavelength or 0)
 
     # NM this needs to be sorted by wavelength...
     cdom_data = [
-        dataset[name.full_nc_name]
-        for name in cdom_names
-        if name.full_nc_name in dataset
+        dataset[name.nc_varname] for name in cdom_names if name.nc_varname in dataset
     ]
 
     # nothing to do
@@ -89,7 +88,7 @@ def add_cdom_coordinate(dataset: xr.Dataset) -> xr.Dataset:
 
     # useful for later coping of attrs
     first = cdom_data[0]
-    whpname = WHPNames[(first.attrs["whp_name"], first.attrs["whp_unit"])]
+    whpname = WHPNames[to_odv((first.attrs["whp_name"], first.attrs["whp_unit"]))]
 
     # "None in" doesn't seem to work due to xarray comparison?
     none_in_qc = [da is None for da in cdom_qc]
@@ -99,9 +98,9 @@ def add_cdom_coordinate(dataset: xr.Dataset) -> xr.Dataset:
     radiation_wavelengths = []
     c_formats = []
     for dataarray in cdom_data:
-        whp_name = dataarray.attrs["whp_name"]
-        whp_unit = dataarray.attrs["whp_unit"]
-        whpname = WHPNames[(whp_name, whp_unit)]
+        whpname = WHPNames[
+            to_odv((dataarray.attrs["whp_name"], dataarray.attrs["whp_unit"]))
+        ]
         radiation_wavelengths.append(whpname.radiation_wavelength)
         if "C_format" in dataarray.attrs:
             c_formats.append(dataarray.attrs["C_format"])
@@ -121,9 +120,9 @@ def add_cdom_coordinate(dataset: xr.Dataset) -> xr.Dataset:
         "CDOM_WAVELENGTHS": cdom_wavelengths,
     }
 
+    # qc flags first if any
     first_qc: xr.DataArray | None = None
     new_cdom_qc: xr.DataArray | None = None
-    # qc flags first if any
     if _is_all_dataarray(cdom_qc):
         cdom_qc_arrays = np.stack(cdom_qc, axis=-1)
         first_qc = cdom_qc[0]
@@ -147,7 +146,7 @@ def add_cdom_coordinate(dataset: xr.Dataset) -> xr.Dataset:
 
     new_qc_name = f"{whpname.nc_group}_qc"
 
-    if first_qc is not None:
+    if new_cdom_qc is not None:
         new_cdom_attrs["ancillary_variables"] = new_qc_name
 
     new_cdom = xr.DataArray(
@@ -158,23 +157,23 @@ def add_cdom_coordinate(dataset: xr.Dataset) -> xr.Dataset:
     dataset[first.name] = new_cdom
     dataset = dataset.rename({first.name: whpname.nc_group})
 
-    if first_qc is not None:
+    if new_cdom_qc is not None and first_qc is not None:
         dataset[first_qc.name] = new_cdom_qc
         dataset = dataset.rename({first_qc.name: new_qc_name})
 
     for old_name in cdom_names:
         with contextlib.suppress(KeyError):
-            del dataset[old_name.full_nc_name]
+            del dataset[old_name.nc_varname]
 
     for old_name in cdom_names:
         with contextlib.suppress(KeyError):
-            del dataset[f"{old_name.full_nc_name}_qc"]
+            del dataset[f"{old_name.nc_varname}_qc"]
 
     return dataset
 
 
 def flatten_cdom_coordinate(dataset: xr.Dataset) -> xr.Dataset:
-    """Takes the a dataset with a CDOM wavelength and explocdes it back into individual variables."""
+    """Takes the a dataset with a CDOM wavelength and explocdes it back into individual variables"""
     if "cdom" not in dataset:
         return dataset
 
@@ -199,11 +198,11 @@ def flatten_cdom_coordinate(dataset: xr.Dataset) -> xr.Dataset:
         whp_name = WHPNames[f"{cdom.attrs['whp_name']} [{cdom.attrs['whp_unit']}]"]
 
         if cdom_qc is not None:
-            cdom.attrs["ancillary_variables"] = whp_name.nc_name_flag
+            cdom.attrs["ancillary_variables"] = whp_name.as_flag().nc_varname
 
         ds[whp_name.nc_name] = cdom
         if cdom_qc is not None:
-            ds[whp_name.nc_name_flag] = cdom_qc
+            ds[whp_name.as_flag().nc_varname] = cdom_qc
 
     return ds.drop_vars(keys)
 
@@ -211,7 +210,7 @@ def flatten_cdom_coordinate(dataset: xr.Dataset) -> xr.Dataset:
 def extract_numeric_precisions(
     data: list[str] | npt.NDArray[np.str_],
 ) -> npt.NDArray[np.int_]:
-    """Get the numeric precision of a printed decimal number."""
+    """Get the numeric precision of a printed decimal number"""
     # magic number explain: np.char.partition expands each element into a 3-tuple
     # of (pre, sep, post) of some sep, in our case a "." char.
     # We only want the post bits [idx 2] (the number of chars after a decimal seperator)
@@ -222,7 +221,7 @@ def extract_numeric_precisions(
 
 
 def set_axis_attrs(dataset: xr.Dataset) -> xr.Dataset:
-    """Set the CF axis attribute on our axis variables (XYZT).
+    """Set the CF axis attribute on our axis variables (XYZT)
 
     * longitude = "X"
     * latitude = "Y"
@@ -238,7 +237,7 @@ def set_axis_attrs(dataset: xr.Dataset) -> xr.Dataset:
 
 
 def set_coordinate_encoding_fill(dataset: xr.Dataset) -> xr.Dataset:
-    """Sets the _FillValue encoidng to None for 1D coordinate vars."""
+    """Sets the _FillValue encoidng to None for 1D coordinate vars"""
     for coord in COORDS:
         if coord is TIME and coord.nc_name not in dataset:
             continue

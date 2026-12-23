@@ -1,7 +1,7 @@
 import io
 import os
-from collections.abc import Mapping
-from typing import override
+import typing
+from collections.abc import Generator, Mapping
 from zipfile import ZipFile
 
 import requests
@@ -40,16 +40,16 @@ class CCHDOBottleData(Mapping[str, io.BytesIO]):
             with ZipFile(self.path) as f:
                 self.files = f.namelist()
 
-    @override
-    def __len__(self):
+    @typing.override
+    def __len__(self) -> int:
         return len(self.files)
 
-    @override
-    def __iter__(self):
+    @typing.override
+    def __iter__(self) -> Generator[str]:
         yield from self.files
 
-    @override
-    def __getitem__(self, key):
+    @typing.override
+    def __getitem__(self, key: str) -> io.BytesIO:
         if key not in self.files:
             raise KeyError()
         with ZipFile(self.path) as f:

@@ -31,7 +31,7 @@ from cchdo.hydro.consts import (
     STNNBR,
     TIME,
 )
-from cchdo.hydro.core import dataarray_factory
+from cchdo.hydro.core import ColumnType, dataarray_factory
 from cchdo.hydro.dt import combine_dt
 from cchdo.hydro.exchange.exceptions import (
     ExchangeBOMError,
@@ -71,7 +71,7 @@ from cchdo.hydro.utils import (
     set_axis_attrs,
     set_coordinate_encoding_fill,
 )
-from cchdo.params import WHPName, WHPNames
+from cchdo.params import WHPName, WHPNames, normalize_odv_name, to_odv
 from cchdo.params import __version__ as params_version
 
 try:
@@ -110,42 +110,32 @@ def _has_no_nones(val: list[str | None]) -> TypeGuard[list[str]]:
 
 
 def _transform_whp_to_csv(params: list[str], units: list[str]) -> list[str]:
-    slots: list[str | None] = [None for _ in range(len(params))]
+    """Collapse the two line exchange param unit pairs into a single list of ODV style param strings
 
-    pairs = list(zip(params, units, strict=True))
-    mutable_units = list(units)
+    The tricky part here is that the ODV style will want the unit along with the variuous supported suffixes
+    but for example, a _FLAG_W column will not have a unit."""
+    pairs = zip(params, units, strict=True)
+    name_parts = [normalize_odv_name(to_odv(param)) for param in pairs]
 
-    if len(set(pairs)) != len(pairs):
-        # we will assume that this is due to flags, actual duplciate params will come later
-        for index, (param, unit) in enumerate(pairs):
-            next_idx = index + 1
-            try:
-                next_param, _next_unit = pairs[next_idx]
-            except IndexError:
-                continue
+    # we will group by (base, alt) then for each group
+    # the units will be homogonized, in a valid file, only the primary variable should have units
+    # we won't care for now and let that error happen later
 
-            potential_flag = f"{param}_FLAG_W"
-            if next_param == potential_flag:
-                mutable_units[next_idx] = unit
+    # The builtin groupby cannot be used because these pairings do not need to be next to each other
+    # except in the case of same param name with different units
+    # The behavior here will be that the flags of some name get the units for the last seen param of that name
+    # that isn't an empty string
+    last_seen_units = {}
+    for idx, parts in enumerate(name_parts):
+        key = (parts.base, parts.alt)
 
-    flags = {}
-    # param pass
-    for index, (param, unit) in enumerate(zip(params, mutable_units, strict=True)):
-        if param.endswith("_FLAG_W"):
-            flags[param] = index
-        slots[index] = f"{param} [{unit}]"
-
-    # flag pass
-    for param, unit in zip(params, mutable_units, strict=True):
-        if param.endswith("_FLAG_W"):
+        if parts.unit != "":
+            last_seen_units[key] = parts.unit
             continue
-        if (flag := f"{param}_FLAG_W") in flags:
-            slots[flags[flag]] = f"{param} [{unit}]_FLAG_W"
+        if key in last_seen_units:
+            name_parts[idx] = parts._replace(unit=last_seen_units[key])
 
-    if _has_no_nones(slots):
-        return slots
-
-    raise ValueError("something has gone wrong with parameters transform")
+    return [name.as_odv_key() for name in name_parts]
 
 
 def _get_params(
@@ -241,7 +231,7 @@ def combine_bottle_time(dataset: xr.Dataset):
     BTL_TIME = WHPNames["BTL_TIME"]
     BTL_DATE = WHPNames["BTL_DATE"]
 
-    if BTL_DATE.full_nc_name not in dataset and BTL_TIME.full_nc_name not in dataset:
+    if BTL_DATE.nc_varname not in dataset and BTL_TIME.nc_varname not in dataset:
         return dataset
 
     if BTL_TIME.nc_name in dataset and BTL_DATE.nc_name not in dataset:
@@ -1052,35 +1042,38 @@ def _from_exchange_data(
     log.debug("Init DataArrays")
     dataarrays = {}
     for param in sorted(params):
-        dataarrays[param.full_nc_name] = dataarray_factory(
+        dataarrays[param.nc_varname] = dataarray_factory(
             param, N_PROF=N_PROF, N_LEVELS=N_LEVELS, strlen=str_lens.get(param)
         )
 
-        dataarrays[param.full_nc_name].attrs["ancillary_variables"] = []
+        dataarrays[param.nc_varname].attrs["ancillary_variables"] = []
         if param in flags:
-            qc_name = param.nc_name_flag
+            qc_name = param.as_flag().nc_varname
             dataarrays[qc_name] = dataarray_factory(
-                param, ctype="flag", N_PROF=N_PROF, N_LEVELS=N_LEVELS
+                param, ctype=ColumnType.FLAG, N_PROF=N_PROF, N_LEVELS=N_LEVELS
             )
-            dataarrays[param.full_nc_name].attrs["ancillary_variables"].append(qc_name)
+            dataarrays[param.nc_varname].attrs["ancillary_variables"].append(qc_name)
 
         if param in errors:
-            error_name = param.nc_name_error
+            error_name = param.as_error().nc_varname
             dataarrays[error_name] = dataarray_factory(
-                param, ctype="error", N_PROF=N_PROF, N_LEVELS=N_LEVELS
+                param, ctype=ColumnType.ERROR, N_PROF=N_PROF, N_LEVELS=N_LEVELS
             )
-            dataarrays[param.full_nc_name].attrs["ancillary_variables"].append(
-                error_name
-            )
+            dataarrays[param.nc_varname].attrs["ancillary_variables"].append(error_name)
 
         # Check for ancillary temperature data and connect to the parent
         if param.analytical_temperature_name is not None:
             ancilary_temp_param = WHPNames[
-                (param.analytical_temperature_name, param.analytical_temperature_units)
+                to_odv(
+                    (
+                        param.analytical_temperature_name,
+                        param.analytical_temperature_units,
+                    )
+                )
             ]
             if ancilary_temp_param in params:
-                dataarrays[param.full_nc_name].attrs["ancillary_variables"].append(
-                    ancilary_temp_param.full_nc_name
+                dataarrays[param.nc_varname].attrs["ancillary_variables"].append(
+                    ancilary_temp_param.nc_varname
                 )
 
     log.debug("Put data in arrays")
@@ -1091,36 +1084,42 @@ def _from_exchange_data(
 
         for param in params:
             if param in exd.param_precisions and param.dtype == "decimal":
-                dataarrays[param.full_nc_name].attrs["C_format"] = (
+                dataarrays[param.nc_varname].attrs["C_format"] = (
                     f"%.{exd.param_precisions[param]}f"
                 )
-                dataarrays[param.full_nc_name].attrs["C_format_source"] = "input_file"
+                dataarrays[param.nc_varname].attrs["C_format_source"] = "input_file"
             if param in exd.error_precisions and param.dtype == "decimal":
-                dataarrays[param.nc_name_error].attrs["C_format"] = (
+                dataarrays[param.as_error().nc_varname].attrs["C_format"] = (
                     f"%.{exd.error_precisions[param]}f"
                 )
-                dataarrays[param.nc_name_error].attrs["C_format_source"] = "input_file"
+                dataarrays[param.as_error().nc_varname].attrs["C_format_source"] = (
+                    "input_file"
+                )
 
             if param.scope == "profile":
                 if not all_same(exd.param_cols[param]):
                     raise ExchangeDataInconsistentCoordinateError(param)
-                dataarrays[param.full_nc_name][n_prof] = exd.param_cols[param][0]
+                dataarrays[param.nc_varname][n_prof] = exd.param_cols[param][0]
 
                 if param in flags:
-                    dataarrays[param.nc_name_flag][n_prof] = exd.flag_cols[param][0]
+                    dataarrays[param.as_flag().nc_varname][n_prof] = exd.flag_cols[
+                        param
+                    ][0]
                 if param in errors:
-                    dataarrays[param.nc_name_error][n_prof] = exd.error_cols[param][0]
+                    dataarrays[param.as_error().nc_varname][n_prof] = exd.error_cols[
+                        param
+                    ][0]
 
             if param.scope == "sample":
                 data = exd.param_cols[param]
-                dataarrays[param.full_nc_name][n_prof, : len(data)] = data
+                dataarrays[param.nc_varname][n_prof, : len(data)] = data
 
                 if param in flags:
                     data = exd.flag_cols[param]
-                    dataarrays[param.nc_name_flag][n_prof, : len(data)] = data
+                    dataarrays[param.as_flag().nc_varname][n_prof, : len(data)] = data
                 if param in errors:
                     data = exd.error_cols[param]
-                    dataarrays[param.nc_name_error][n_prof, : len(data)] = data
+                    dataarrays[param.as_error().nc_varname][n_prof, : len(data)] = data
 
     ex_dataset = xr.Dataset(
         dataarrays,
@@ -1139,7 +1138,7 @@ def _from_exchange_data(
 
     # these are the only two we know of for now
     ex_dataset = ex_dataset.set_coords(
-        [coord.full_nc_name for coord in COORDS if coord.full_nc_name in ex_dataset]
+        [coord.nc_varname for coord in COORDS if coord.nc_varname in ex_dataset]
     )
     ex_dataset = sort_ds(ex_dataset)
     ex_dataset = set_axis_attrs(ex_dataset)

@@ -2,9 +2,10 @@ import os
 import re
 import string
 from collections import defaultdict
+from collections.abc import KeysView
 from datetime import UTC, datetime
 from io import BufferedWriter, BytesIO
-from typing import Any, Literal, NamedTuple
+from typing import Any, Literal, NamedTuple, cast
 from zipfile import ZIP_DEFLATED, ZipFile
 
 import numpy as np
@@ -15,15 +16,15 @@ from cchdo.hydro.checks import check_flags as _check_flags
 from cchdo.hydro.core import dataarray_factory
 from cchdo.hydro.types import FileType
 from cchdo.hydro.utils import (
-    add_cdom_coordinate,
     all_same,
     extract_numeric_precisions,
     flatten_cdom_coordinate,
 )
-from cchdo.params import WHPName, WHPNames
+from cchdo.params import WHPName, WHPNames, to_odv
 
 FLAG_NAME = "cchdo.hydro._qc"
 ERROR_NAME = "cchdo.hydro._error"
+URL_NAME = "cchdo.hydro._url"
 
 PathType = str | bytes | os.PathLike[str]
 
@@ -61,8 +62,13 @@ class FQProfileKey(NamedTuple):
     cast: int
 
 
+NormalizedFQ = list[dict[str, str | float]]
+
+
 class WHPIndxer:
     def __init__(self, obj: xr.Dataset) -> None:
+        self._obj = obj
+        self._cache = {}
         self.n_prof = pd.MultiIndex.from_arrays(
             [
                 obj.expocode.data,
@@ -77,46 +83,76 @@ class WHPIndxer:
             self.n_level.append(pd.Index(data[data != ""]))
 
     def __getitem__(self, key: FQProfileKey | FQPointKey):
+        try:
+            return self._cache[key]
+        except KeyError:
+            pass
+
         prof_idx = self.n_prof.get_loc((key.expocode, key.station, key.cast))
         if isinstance(key, FQPointKey):
             level_idx = self.n_level[prof_idx].get_loc(key.sample)
         else:
-            level_idx = slice(None)
+            level_idx = None
+        ret = prof_idx, level_idx
+        self._cache[key] = ret
+        return ret
 
-        return prof_idx, level_idx
-
-
-NormalizedFQ = dict[FQProfileKey | FQPointKey, dict[str, str | float]]
-
-
-def normalize_fq(fq: list[dict[str, str | float]], *, check_dupes=True) -> NormalizedFQ:
-    normalized: NormalizedFQ = defaultdict(dict)
-    key: FQProfileKey | FQPointKey
-    for line in fq:
-        line = line.copy()
-        expocode = str(line.pop("EXPOCODE"))
-        station = str(line.pop("STNNBR"))
-        cast = int(line.pop("CASTNO"))
-        try:
-            sample = str(line.pop("SAMPNO"))
-        except KeyError:
-            key = FQProfileKey(expocode, station, cast)
-        else:
-            key = FQPointKey(expocode, station, cast, sample)
-
-        if check_dupes is True:
-            shared_keys = normalized[key].keys() & line.keys()
-            if len(shared_keys) != 0:
-                raise ValueError(f"Duplicate input data found: {key}")
-
-        normalized[key].update(line)
-
-    return normalized
+    def convert_fq(self, fq: NormalizedFQ, check_dupes=True) -> NormalizedFQ:
+        """Convert the FQ json to be in terms of dims actually in the dataset"""
+        new_fq = []
+        for line in fq:
+            new_line = line.copy()
+            if line.keys() >= {"EXPOCODE", "STNNBR", "CASTNO", "SAMPNO"}:
+                key = FQPointKey(
+                    str(new_line.pop("EXPOCODE")),
+                    str(new_line.pop("STNNBR")),
+                    int(new_line.pop("CASTNO")),
+                    str(new_line.pop("SAMPNO")),
+                )
+                prof_n, level_n = self[key]
+                new_line["N_PROF"] = prof_n
+                new_line["N_LEVELS"] = level_n
+            elif line.keys() >= {"EXPOCODE", "STNNBR", "CASTNO"}:
+                key = FQProfileKey(
+                    str(new_line.pop("EXPOCODE")),
+                    str(new_line.pop("STNNBR")),
+                    int(new_line.pop("CASTNO")),
+                )
+                prof_n, _level_n = self[key]
+                new_line["N_PROF"] = prof_n
+            elif (
+                len(dim_keys := line.keys() & self._obj.sizes.keys()) > 0
+            ):  # TODO use self._obj.dims once it is a set upstream
+                for dim_key in dim_keys:
+                    if line[dim_key] not in self._obj[dim_key]:
+                        raise KeyError(
+                            f"Value `{line[dim_key]!r}` for coordinate {dim_key} not in dataset: {line!r}"
+                        )
+            new_fq.append(new_line)
+        if check_dupes:  # implies normalization, otherwise normalization is not requried for the merge machinery
+            normalized_fq = defaultdict(dict)
+            for line in new_fq:
+                keys = (
+                    line.keys() & self._obj.sizes.keys()
+                )  # TODO use self._obj.dims once it is a set upstream
+                key = tuple(
+                    sorted((key, line.pop(key)) for key in keys)
+                )  # TODO use a frozen dict once min python is 3.15
+                if dups := normalized_fq[key] & line.keys():
+                    raise ValueError(
+                        f"The same data point is updated more than once: {dups} at {key}."
+                        " Note that this is after the EXPOCODE, STNNBR, CASTNO, SAMPNO have been converted into N_LEVELS and N_PROF coordinates"
+                    )
+                normalized_fq[key].update(line)
+            new_fq: NormalizedFQ = [
+                dict(key, **value) for key, value in normalized_fq.items()
+            ]
+        return new_fq
 
 
 def fq_get_precisions(fq: NormalizedFQ) -> dict[str, int]:
     collect: dict[str, list[str]] = defaultdict(list)
-    for value in fq.values():
+    for value in fq:
         for param, data in value.items():
             if isinstance(data, str):
                 collect[param].append(data)
@@ -128,6 +164,18 @@ def fq_get_precisions(fq: NormalizedFQ) -> dict[str, int]:
 
 
 FTypeOptions = Literal["cf", "exchange", "coards", "woce"]
+
+
+@xr.register_dataarray_accessor("cchdo")
+class CCHDOAAccessor:
+    def __init__(self, xarray_obj: xr.DataArray):
+        self._obj = xarray_obj
+
+    @property
+    def whpname(self) -> WHPName | None:
+        whp_name: str | None = self._obj.attrs.get("whp_name")
+        whp_unit: str | None = self._obj.attrs.get("whp_unit")
+        return WHPNames.get((whp_name, whp_unit))
 
 
 @xr.register_dataset_accessor("cchdo")
@@ -152,12 +200,12 @@ class CCHDOAccessor:
         NS_TO_S = 1000000000
 
         # Inject calculated depth if not already present
-        if DEPTH.full_nc_name not in obj.variables:
+        if DEPTH.nc_varname not in obj.variables:
             depth_da = dataarray_factory(
                 DEPTH, N_PROF=obj.sizes["N_PROF"], N_LEVELS=obj.sizes["N_LEVELS"]
             )
             depth_da.data = -gsw.z_from_p(obj.pressure, obj.latitude)
-            obj[DEPTH.full_nc_name] = depth_da
+            obj[DEPTH.nc_varname] = depth_da
 
         minx, maxx, miny, maxy, maxz = None, None, None, None, None
         for var, da in obj.variables.items():
@@ -538,7 +586,7 @@ class CCHDOAccessor:
                 param.scope != "sample" or param.nc_name == "sample"
             ):
                 continue
-            plist.append(param.full_whp_name)
+            plist.append(param.ex_varname)
             unit = param.whp_unit
             if unit is None:
                 unit = ""
@@ -553,6 +601,10 @@ class CCHDOAccessor:
                 plist.append(error.attrs["whp_name"])
                 ulist.append(unit)
 
+            if (url := dataarray.attrs.get(URL_NAME)) is not None:
+                plist.append(url.attrs["whp_name"])
+                ulist.append("")
+
         return ",".join(plist), ",".join(ulist)
 
     @staticmethod
@@ -561,15 +613,15 @@ class CCHDOAccessor:
         param = attrs["whp_name"]
         unit = attrs.get("whp_unit")
         if isinstance(param, list):
-            params.extend(WHPNames[(combined, unit)] for combined in param)
+            params.extend(WHPNames[to_odv((combined, unit))] for combined in param)
         else:
             try:
-                error = WHPNames[(param, unit)]
+                error = WHPNames[to_odv((param, unit))]
                 if error.error_col:
                     return []
             except KeyError:
                 pass
-            params.append(WHPNames[(param, unit)])
+            params.append(WHPNames[to_odv((param, unit))])
         return params
 
     def _make_ctd_headers(self, params) -> list[str]:
@@ -659,8 +711,9 @@ class CCHDOAccessor:
             data_block.append(values)
 
             if (flags := da.attrs.get(FLAG_NAME)) is not None:
+                flag_param = param.as_flag()
                 data = np.nditer(flags[valid_levels])
-                flag = [param.strfex(v, flag=True) for v in data]
+                flag = [flag_param.strfex(v) for v in data]
                 data_block.append(flag)
 
             if (errors := da.attrs.get(ERROR_NAME)) is not None:
@@ -677,6 +730,20 @@ class CCHDOAccessor:
                     for v in data
                 ]
                 data_block.append(error)
+
+            if (urls := da.attrs.get(URL_NAME)) is not None:
+                url_param = param.as_url()
+                urls = urls.broadcast_like(da)
+                if flags is not None:  # from above
+                    urls = urls.copy()
+                    mask = flags.isnull()
+                    urls[mask] = ""
+                data = [
+                    url_param.strfex(value=d)
+                    for d in np.nditer(urls[valid_levels], flags=["refs_ok"])
+                ]
+                data_block.append(data)
+
         return data_block
 
     def _get_comments(self) -> list[str]:
@@ -723,7 +790,12 @@ class CCHDOAccessor:
                 ancillary = ds[ancillary_var]
 
                 standard_name = ancillary.attrs.get("standard_name")
-                if standard_name is None and ancillary.attrs.get("whp_name") is None:
+                cchdo_role = ancillary.attrs.get("cchdo_role")
+                if (
+                    standard_name is None
+                    and ancillary.attrs.get("whp_name") is None
+                    and cchdo_role is None
+                ):
                     # TODO maybe raise...
                     continue
 
@@ -735,20 +807,29 @@ class CCHDOAccessor:
 
                 elif standard_name == "status_flag":
                     for param in whp_params:
-                        ancillary.attrs["whp_name"] = f"{param.full_whp_name}_FLAG_W"
+                        ancillary.attrs["whp_name"] = param.as_flag().ex_varname
                         params[param].attrs[FLAG_NAME] = ancillary
+
+                elif cchdo_role == "data_url":
+                    for param in whp_params:
+                        ancillary.attrs["whp_name"] = param.as_url().ex_varname
+                        params[param].attrs[URL_NAME] = ancillary
 
                 # TODO find a way to test this
                 try:
                     error_param = WHPNames[
-                        (
-                            ancillary.attrs.get("whp_name", ""),
-                            ancillary.attrs.get("whp_unit"),
+                        to_odv(
+                            (
+                                ancillary.attrs.get("whp_name", ""),
+                                ancillary.attrs.get("whp_unit"),
+                            )
                         )
                     ]
                     if error_param.error_col:
                         for param in whp_params:
-                            ancillary.attrs["whp_name"] = error_param.full_error_name
+                            ancillary.attrs["whp_name"] = (
+                                error_param.as_error().ex_varname
+                            )
                             params[param].attrs[ERROR_NAME] = ancillary
                 except KeyError:
                     pass
@@ -820,40 +901,56 @@ class CCHDOAccessor:
         # * Update history attribute...
         now = datetime.now(UTC)
         new_obj = self._obj.copy(deep=True)
-        new_obj = flatten_cdom_coordinate(new_obj)
         idxer = WHPIndxer(new_obj)
 
-        normalized_fq = normalize_fq(fq)
+        normalized_fq = idxer.convert_fq(fq)
         input_precisions = fq_get_precisions(normalized_fq)
-        idxes = {key: idxer[key] for key in normalized_fq}
         # invert keys and indexes?
-        inverted: dict[str, dict[str, list[Any]]] = defaultdict(
-            lambda: defaultdict(list)
-        )
-        for key, fq_values in normalized_fq.items():
-            for param, value in fq_values.items():
-                idx = idxes[key]
-                inverted[param]["profs"].append(idx[0])
-                inverted[param]["levels"].append(idx[1])
-                inverted[param]["values"].append(value)
+        inverted: dict[str, dict[str, list]] = defaultdict(lambda: defaultdict(list))  # ty:ignore[missing-type-argument]
+        for fq_json in normalized_fq:
+            coords = {}
+            for coord in cast(KeysView[str], new_obj.sizes.keys()):
+                if coord in fq_json:
+                    coords[coord] = new_obj[coord].dtype.type(fq_json[coord])
+            for param, value in fq_json.items():
+                if param in coords:
+                    continue
+                for coord, coord_value in coords.items():
+                    inverted[param][coord].append(coord_value)
+
+                inverted[param]["__values"].append(value)
 
         for param, values in inverted.items():
-            whpname = WHPNames[param]
-            if whpname.error_col:
-                col_ref = new_obj[whpname.nc_name_error]
-            elif whpname.flag_col:
-                col_ref = new_obj[whpname.nc_name_flag]
+            if param in new_obj:
+                col_ref = new_obj[param]
+                whpname: WHPName | None = col_ref.cchdo.whpname
             else:
-                col_ref = new_obj[whpname.full_nc_name]
+                whpname = WHPNames[param]
+                if whpname.error_col:
+                    col_ref = new_obj[whpname.as_error().nc_varname]
+                elif whpname.flag_col:
+                    col_ref = new_obj[whpname.as_flag().nc_varname]
+                else:
+                    col_ref = new_obj[whpname.nc_varname]
 
-            col_ref.values[values["profs"], values["levels"]] = values["values"]
+            __values = values.pop("__values")
+            loc_key = xr.Dataset(
+                {
+                    key: xr.DataArray(value, dims=["merge"])
+                    for key, value in values.items()
+                }
+            )
+            col_ref.loc[loc_key] = __values
 
             col_ref.attrs["date_modified"] = now.isoformat(timespec="seconds")
 
-            if (
-                param in input_precisions
-                and whpname.dtype == "decimal"
-                and not whpname.flag_col
+            if param in input_precisions and (
+                "C_format" in col_ref.attrs
+                or (
+                    whpname is not None
+                    and whpname.dtype == "decimal"
+                    and not whpname.flag_col
+                )
             ):
                 new_c_format = f"%.{input_precisions[param]}f"
                 new_c_format_source = "input_file"
@@ -866,7 +963,6 @@ class CCHDOAccessor:
                     col_ref.attrs["date_metadata_modified"] = now.isoformat(
                         timespec="seconds"
                     )
-        new_obj = add_cdom_coordinate(new_obj)
         if check_flags:
             _check_flags(new_obj)
         return new_obj
