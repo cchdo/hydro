@@ -231,7 +231,7 @@ def combine_bottle_time(dataset: xr.Dataset):
     BTL_TIME = WHPNames["BTL_TIME"]
     BTL_DATE = WHPNames["BTL_DATE"]
 
-    if BTL_DATE.full_nc_name not in dataset and BTL_TIME.full_nc_name not in dataset:
+    if BTL_DATE.nc_varname not in dataset and BTL_TIME.nc_varname not in dataset:
         return dataset
 
     if BTL_TIME.nc_name in dataset and BTL_DATE.nc_name not in dataset:
@@ -1042,26 +1042,24 @@ def _from_exchange_data(
     log.debug("Init DataArrays")
     dataarrays = {}
     for param in sorted(params):
-        dataarrays[param.full_nc_name] = dataarray_factory(
+        dataarrays[param.nc_varname] = dataarray_factory(
             param, N_PROF=N_PROF, N_LEVELS=N_LEVELS, strlen=str_lens.get(param)
         )
 
-        dataarrays[param.full_nc_name].attrs["ancillary_variables"] = []
+        dataarrays[param.nc_varname].attrs["ancillary_variables"] = []
         if param in flags:
-            qc_name = param.nc_name_flag
+            qc_name = param.as_flag().nc_varname
             dataarrays[qc_name] = dataarray_factory(
                 param, ctype=ColumnType.FLAG, N_PROF=N_PROF, N_LEVELS=N_LEVELS
             )
-            dataarrays[param.full_nc_name].attrs["ancillary_variables"].append(qc_name)
+            dataarrays[param.nc_varname].attrs["ancillary_variables"].append(qc_name)
 
         if param in errors:
-            error_name = param.nc_name_error
+            error_name = param.as_error().nc_varname
             dataarrays[error_name] = dataarray_factory(
                 param, ctype=ColumnType.ERROR, N_PROF=N_PROF, N_LEVELS=N_LEVELS
             )
-            dataarrays[param.full_nc_name].attrs["ancillary_variables"].append(
-                error_name
-            )
+            dataarrays[param.nc_varname].attrs["ancillary_variables"].append(error_name)
 
         # Check for ancillary temperature data and connect to the parent
         if param.analytical_temperature_name is not None:
@@ -1074,8 +1072,8 @@ def _from_exchange_data(
                 )
             ]
             if ancilary_temp_param in params:
-                dataarrays[param.full_nc_name].attrs["ancillary_variables"].append(
-                    ancilary_temp_param.full_nc_name
+                dataarrays[param.nc_varname].attrs["ancillary_variables"].append(
+                    ancilary_temp_param.nc_varname
                 )
 
     log.debug("Put data in arrays")
@@ -1086,36 +1084,42 @@ def _from_exchange_data(
 
         for param in params:
             if param in exd.param_precisions and param.dtype == "decimal":
-                dataarrays[param.full_nc_name].attrs["C_format"] = (
+                dataarrays[param.nc_varname].attrs["C_format"] = (
                     f"%.{exd.param_precisions[param]}f"
                 )
-                dataarrays[param.full_nc_name].attrs["C_format_source"] = "input_file"
+                dataarrays[param.nc_varname].attrs["C_format_source"] = "input_file"
             if param in exd.error_precisions and param.dtype == "decimal":
-                dataarrays[param.nc_name_error].attrs["C_format"] = (
+                dataarrays[param.as_error().nc_varname].attrs["C_format"] = (
                     f"%.{exd.error_precisions[param]}f"
                 )
-                dataarrays[param.nc_name_error].attrs["C_format_source"] = "input_file"
+                dataarrays[param.as_error().nc_varname].attrs["C_format_source"] = (
+                    "input_file"
+                )
 
             if param.scope == "profile":
                 if not all_same(exd.param_cols[param]):
                     raise ExchangeDataInconsistentCoordinateError(param)
-                dataarrays[param.full_nc_name][n_prof] = exd.param_cols[param][0]
+                dataarrays[param.nc_varname][n_prof] = exd.param_cols[param][0]
 
                 if param in flags:
-                    dataarrays[param.nc_name_flag][n_prof] = exd.flag_cols[param][0]
+                    dataarrays[param.as_flag().nc_varname][n_prof] = exd.flag_cols[
+                        param
+                    ][0]
                 if param in errors:
-                    dataarrays[param.nc_name_error][n_prof] = exd.error_cols[param][0]
+                    dataarrays[param.as_error().nc_varname][n_prof] = exd.error_cols[
+                        param
+                    ][0]
 
             if param.scope == "sample":
                 data = exd.param_cols[param]
-                dataarrays[param.full_nc_name][n_prof, : len(data)] = data
+                dataarrays[param.nc_varname][n_prof, : len(data)] = data
 
                 if param in flags:
                     data = exd.flag_cols[param]
-                    dataarrays[param.nc_name_flag][n_prof, : len(data)] = data
+                    dataarrays[param.as_flag().nc_varname][n_prof, : len(data)] = data
                 if param in errors:
                     data = exd.error_cols[param]
-                    dataarrays[param.nc_name_error][n_prof, : len(data)] = data
+                    dataarrays[param.as_error().nc_varname][n_prof, : len(data)] = data
 
     ex_dataset = xr.Dataset(
         dataarrays,
@@ -1134,7 +1138,7 @@ def _from_exchange_data(
 
     # these are the only two we know of for now
     ex_dataset = ex_dataset.set_coords(
-        [coord.full_nc_name for coord in COORDS if coord.full_nc_name in ex_dataset]
+        [coord.nc_varname for coord in COORDS if coord.nc_varname in ex_dataset]
     )
     ex_dataset = sort_ds(ex_dataset)
     ex_dataset = set_axis_attrs(ex_dataset)
